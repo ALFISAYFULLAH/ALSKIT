@@ -57,14 +57,27 @@ def _clamp_u16(val: float, lo: int = 1000, hi: int = 2000) -> int:
 
 
 class _UdpOutSink:
-    """Tiny MAVLink file-like sink sending datagrams from an ephemeral local port."""
+    """Tiny bidirectional MAVLink UDP socket on an ephemeral local port."""
     def __init__(self, host: str, port: int):
         import socket
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.setblocking(False)
         self.addr = (host, port)
 
     def write(self, data: bytes) -> int:
         return self.sock.sendto(data, self.addr)
+
+    def recv(self):
+        try:
+            data, src = self.sock.recvfrom(4096)
+            # Update return address to Mission Planner's actual UDP socket if it differs
+            if src:
+                self.addr = src
+            return data
+        except BlockingIOError:
+            return None
+        except OSError:
+            return None
 
     def close(self):
         self.sock.close()
@@ -83,10 +96,77 @@ def _create_mav_sender(conn_str: str, mavutil):
     return mav.mav, None
 
 
+# Minimal ArduCopter parameter table so Mission Planner finishes "Getting Params" immediately
+def _get_sim_params(mavutil):
+    t_u8 = mavutil.mavlink.MAV_PARAM_TYPE_UINT8
+    t_i16 = mavutil.mavlink.MAV_PARAM_TYPE_INT16
+    t_i32 = mavutil.mavlink.MAV_PARAM_TYPE_INT32
+    t_f32 = mavutil.mavlink.MAV_PARAM_TYPE_REAL32
+    return [
+        (b"FORMAT_VERSION", 120.0, t_i16),
+        (b"SYSID_THISMAV", 1.0, t_i16),
+        (b"FRAME_CLASS", 1.0, t_i16),    # Quad
+        (b"FRAME_TYPE", 1.0, t_i16),     # X
+        (b"FLTMODE1", 0.0, t_u8),        # STABILIZE
+        (b"FLTMODE2", 2.0, t_u8),        # ALT_HOLD
+        (b"FLTMODE3", 1.0, t_u8),        # ACRO
+        (b"RNGFND1_TYPE", 10.0, t_i16),  # MAVLink/Laser
+        (b"ANGLE_MAX", 2800.0, t_i16),   # 28 deg matching web sim
+        (b"BATT_CAPACITY", 1500.0, t_i32),
+        (b"WPNAV_SPEED", 300.0, t_f32),
+        (b"ARMING_CHECK", 0.0, t_i32),
+    ]
+
+
+def _handle_incoming_mav(mav_out, sink, mavutil, params, parser):
+    if sink is None:
+        return
+    for _ in range(16):
+        data = sink.recv()
+        if not data:
+            break
+        try:
+            msgs = parser.parse_buffer(data) or []
+        except Exception:
+            continue
+        for msg in msgs:
+            mtype = msg.get_type()
+            if mtype == "PARAM_REQUEST_LIST":
+                total = len(params)
+                for idx, (pid, val, ptype) in enumerate(params):
+                    mav_out.param_value_send(pid, val, ptype, total, idx)
+            elif mtype == "PARAM_REQUEST_READ":
+                total = len(params)
+                req_idx = getattr(msg, "param_index", -1)
+                req_id = getattr(msg, "param_id", b"")
+                if isinstance(req_id, str):
+                    req_id = req_id.encode("ascii", "ignore")
+                req_id = req_id.rstrip(b"\x00")
+                if 0 <= req_idx < total:
+                    pid, val, ptype = params[req_idx]
+                    mav_out.param_value_send(pid, val, ptype, total, req_idx)
+                else:
+                    for idx, (pid, val, ptype) in enumerate(params):
+                        if pid == req_id:
+                            mav_out.param_value_send(pid, val, ptype, total, idx)
+                            break
+            elif mtype == "MISSION_REQUEST_LIST":
+                mav_out.mission_count_send(msg.get_srcSystem(), msg.get_srcComponent(), 0)
+            elif mtype == "COMMAND_LONG":
+                cmd = msg.command
+                if cmd == mavutil.mavlink.MAV_CMD_REQUEST_AUTOPILOT_CAPABILITIES:
+                    mav_out.autopilot_version_send(
+                        0, 0x04050000, 0, 0, 0,
+                        b"\x00" * 8, b"\x00" * 8, b"\x00" * 8, 0, 0, 0, b"\x00" * 18,
+                    )
+                mav_out.command_ack_send(cmd, mavutil.mavlink.MAV_RESULT_ACCEPTED)
+
+
 def mav_sender(conn_str: str, base_lat: float, base_lon: float, base_alt: float, stop_event: threading.Event):
     """Send live Web Sim state as ArduCopter MAVLink packets into Mission Planner."""
     try:
         from pymavlink import mavutil
+        from pymavlink.dialects.v20 import ardupilotmega as mavlink2
     except ImportError:
         print("ERROR: Install pymavlink dulu: py -m pip install pymavlink", file=sys.stderr)
         stop_event.set()
@@ -97,6 +177,9 @@ def mav_sender(conn_str: str, base_lat: float, base_lon: float, base_alt: float,
     print("[MAV-TX] Di Mission Planner: pilih 'UDP' (bukan UDPCI) -> klik CONNECT -> port 14550 -> OK")
 
     mav_out, sink = _create_mav_sender(conn_str, mavutil)
+    parser = mavlink2.MAVLink(None)
+    parser.robust_parsing = True
+    params = _get_sim_params(mavutil)
     t0 = time.monotonic()
     last_hb = 0.0
     last_slow = 0.0
@@ -104,6 +187,7 @@ def mav_sender(conn_str: str, base_lat: float, base_lon: float, base_alt: float,
     printed_first = False
 
     while not stop_event.is_set():
+        _handle_incoming_mav(mav_out, sink, mavutil, params, parser)
         now = time.monotonic()
         with tx_lock:
             snap = dict(tx_state) if tx_state is not None else None
