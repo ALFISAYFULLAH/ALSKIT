@@ -25,6 +25,21 @@ Simulator terbang 3D berbasis WebGL murni (tanpa build step, siap deploy langsun
 
 Remote RC USB (EdgeTX/OpenTX/Xbox) bisa langsung dikalibrasi lewat tombol **`RC`** di pojok kanan atas (konfigurasi tersimpan di `localStorage` browser).
 
+## Koneksi ke Mission Planner (Read-Only Telemetry Mirror)
+1. Install dependensi Python (sekali saja):
+   ```powershell
+   pip install pymavlink websockets
+   ```
+2. Jalankan bridge lokal di folder repo ini:
+   ```powershell
+   # Mode live dari Mission Planner (Ctrl+F -> MAVLink -> forward UDP 127.0.0.1:14550)
+   python tools/mp_bridge.py
+
+   # Atau tes langsung tanpa membuka Mission Planner
+   python tools/mp_bridge.py --demo
+   ```
+3. Buka `https://alskit.vercel.app` → **`Panel`** → **`Mission Planner Link`** → **`Connect`** (`ws://localhost:8765`), lalu tekan **`Set Origin=H`** untuk menyejajarkan posisi drone ke Launchpad.
+
 ## Deploy ke Vercel
 1. Push repo ini ke GitHub.
 2. Di [Vercel](https://vercel.com), klik **Add New → Project**, pilih repo ini.
