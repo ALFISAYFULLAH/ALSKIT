@@ -130,7 +130,7 @@
     </div>
 
     <!-- Collapsible Side Drawer (closed by default for full immersion) -->
-    <aside id="sideDrawer" class="hidden absolute top-16 right-2.5 bottom-24 w-72 z-30 overflow-y-auto bg-[#0f172a]/92 border border-white/15 rounded-xl p-3 space-y-3 text-xs backdrop-blur-md shadow-2xl">
+    <aside id="sideDrawer" class="hidden absolute top-16 right-2.5 bottom-24 w-72 z-30 overflow-y-auto bg-slate-900/95 border border-white/15 rounded-xl p-3 space-y-3 text-xs backdrop-blur-md shadow-2xl">
       <div class="flex items-center justify-between border-b border-white/15 pb-1.5">
         <span class="font-semibold">Panel Fisika &amp; Stik</span>
         <button id="btnCloseDrawer" class="px-2 py-0.5 rounded bg-white/10 hover:bg-white/20">✕</button>
@@ -1985,12 +1985,22 @@
         octx.restore();
       }
 
-      // Subtle center cross
-      const cCol = mt?.locked ? '#4ade80' : 'rgba(255,255,255,0.75)';
+      // Crisp center cross with dark halo (readable on bright exhibition floor/walls)
+      const cCol = mt?.locked ? '#4ade80' : '#f8fafc';
+      octx.save();
+      octx.strokeStyle = 'rgba(15,23,42,0.75)'; octx.lineWidth = 3.6;
+      octx.beginPath(); octx.moveTo(mx - 10, my); octx.lineTo(mx + 10, my); octx.moveTo(mx, my - 10); octx.lineTo(mx, my + 10); octx.stroke();
       octx.strokeStyle = cCol; octx.lineWidth = 1.6;
       octx.beginPath(); octx.moveTo(mx - 10, my); octx.lineTo(mx + 10, my); octx.moveTo(mx, my - 10); octx.lineTo(mx, my + 10); octx.stroke();
-      octx.fillStyle = cCol; octx.font = 'bold 12px ui-monospace, monospace'; octx.textAlign = 'center';
-      octx.fillText(`DIGITAL VTX · 100mW · R1 · ${drone.mode} · KAMERA ${drone.camTilt}° (MIN ${getMagnetParams().minOv}%)`, mx, 62);
+      const vtxLbl = `DIGITAL VTX · 100mW · R1 · ${drone.mode} · KAMERA ${drone.camTilt}° (MIN ${getMagnetParams().minOv}%)`;
+      octx.font = 'bold 11.5px ui-monospace, monospace'; octx.textAlign = 'center'; octx.textBaseline = 'middle';
+      const vtw = octx.measureText(vtxLbl).width + 18;
+      octx.fillStyle = 'rgba(15,23,42,0.82)';
+      octx.beginPath(); octx.roundRect(mx - vtw / 2, 50, vtw, 24, 6); octx.fill();
+      octx.strokeStyle = 'rgba(255,255,255,0.18)'; octx.lineWidth = 1; octx.stroke();
+      octx.fillStyle = cCol;
+      octx.fillText(vtxLbl, mx, 62);
+      octx.restore();
     }
 
     // Shockwave ripple rings on bumped ("kesenggol") payloads in both FPV & Chase!
