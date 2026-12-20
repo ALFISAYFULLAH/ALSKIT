@@ -47,6 +47,12 @@
           <input id="chkClamp" type="checkbox" checked class="accent-amber-400" />
           <span>Penjepit</span>
         </label>
+        <select id="selQuality" class="hidden lg:inline-block px-1.5 py-0.5 rounded-lg bg-white/10 border border-white/15 text-[11px] text-slate-100 cursor-pointer" title="Preset kualitas & optimasi grafis">
+          <option value="low" class="bg-slate-900">Grafis: Low</option>
+          <option value="med" selected class="bg-slate-900">Grafis: Med</option>
+          <option value="high" class="bg-slate-900">Grafis: High</option>
+        </select>
+        <button id="btnAudio" class="px-1.5 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 text-[11px]" title="Toggle Audio Motor & SFX">🔊</button>
       </div>
 
       <!-- Right: Status, Arm, RC, Drawer, Fullscreen -->
@@ -243,15 +249,22 @@
   const gl = glCanvas.getContext('webgl', { antialias: true, alpha: false });
   if (!gl) { octx.fillStyle = '#fff'; octx.fillText('Browser tidak mendukung WebGL.', 24, 40); return; }
 
-  // --- Matrix Math ---
+  // --- Zero-Allocation Matrix Math (eliminates GC micro-stutter!) ---
+  const _tT = new Float32Array(16), _tRy = new Float32Array(16), _tRx = new Float32Array(16), _tRz = new Float32Array(16), _tS = new Float32Array(16);
+  const _tA = new Float32Array(16), _tB = new Float32Array(16), _tC = new Float32Array(16);
   const M4 = {
-    id() { const m = new Float32Array(16); m[0] = m[5] = m[10] = m[15] = 1; return m; },
-    mul(a, b) {
-      const o = new Float32Array(16);
-      for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++)
-        o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+    id(o = new Float32Array(16)) { o.fill(0); o[0] = o[5] = o[10] = o[15] = 1; return o; },
+    mulInto(o, a, b) {
+      for (let c = 0; c < 4; c++) {
+        const b0 = b[c * 4], b1 = b[c * 4 + 1], b2 = b[c * 4 + 2], b3 = b[c * 4 + 3];
+        o[c * 4]     = a[0] * b0 + a[4] * b1 + a[8]  * b2 + a[12] * b3;
+        o[c * 4 + 1] = a[1] * b0 + a[5] * b1 + a[9]  * b2 + a[13] * b3;
+        o[c * 4 + 2] = a[2] * b0 + a[6] * b1 + a[10] * b2 + a[14] * b3;
+        o[c * 4 + 3] = a[3] * b0 + a[7] * b1 + a[11] * b2 + a[15] * b3;
+      }
       return o;
     },
+    mul(a, b) { return M4.mulInto(new Float32Array(16), a, b); },
     persp(fov, aspect, near, far) {
       const f = 1 / Math.tan(fov * 0.5), nf = 1 / (near - far), m = new Float32Array(16);
       m[0] = f / aspect; m[5] = f; m[10] = (far + near) * nf; m[11] = -1; m[14] = (2 * far * near) * nf; return m;
@@ -265,26 +278,32 @@
       m[2] = zx; m[6] = zy; m[10] = zz; m[14] = -(zx * e[0] + zy * e[1] + zz * e[2]);
       return m;
     },
-    trs(x, y, z, rx, ry, rz, sx = 1, sy = 1, sz = 1) {
-      const T = M4.id(); T[12] = x; T[13] = y; T[14] = z;
-      const cy = Math.cos(ry), syA = Math.sin(ry), Ry = M4.id(); Ry[0] = cy; Ry[2] = -syA; Ry[8] = syA; Ry[10] = cy;
-      const cx = Math.cos(rx), sxA = Math.sin(rx), Rx = M4.id(); Rx[5] = cx; Rx[6] = sxA; Rx[9] = -sxA; Rx[10] = cx;
-      const cz = Math.cos(rz), szA = Math.sin(rz), Rz = M4.id(); Rz[0] = cz; Rz[1] = szA; Rz[4] = -szA; Rz[5] = cz;
-      const S = M4.id(); S[0] = sx; S[5] = sy; S[10] = sz;
-      return M4.mul(M4.mul(M4.mul(T, Ry), Rx), M4.mul(Rz, S));
-    }
+    trsInto(o, x, y, z, rx, ry, rz, sx = 1, sy = 1, sz = 1) {
+      M4.id(_tT); _tT[12] = x; _tT[13] = y; _tT[14] = z;
+      const cy = Math.cos(ry), syA = Math.sin(ry); M4.id(_tRy); _tRy[0] = cy; _tRy[2] = -syA; _tRy[8] = syA; _tRy[10] = cy;
+      const cx = Math.cos(rx), sxA = Math.sin(rx); M4.id(_tRx); _tRx[5] = cx; _tRx[6] = sxA; _tRx[9] = -sxA; _tRx[10] = cx;
+      const cz = Math.cos(rz), szA = Math.sin(rz); M4.id(_tRz); _tRz[0] = cz; _tRz[1] = szA; _tRz[4] = -szA; _tRz[5] = cz;
+      M4.id(_tS); _tS[0] = sx; _tS[5] = sy; _tS[10] = sz;
+      M4.mulInto(_tA, _tT, _tRy); M4.mulInto(_tB, _tA, _tRx); M4.mulInto(_tC, _tRz, _tS);
+      return M4.mulInto(o, _tB, _tC);
+    },
+    trs(x, y, z, rx, ry, rz, sx = 1, sy = 1, sz = 1) { return M4.trsInto(new Float32Array(16), x, y, z, rx, ry, rz, sx, sy, sz); }
   };
 
-  // --- Shaders ---
+  // --- Shaders (Indoor Annexe Hall PBR-lite + Micro-Detail Tiling + ACES Filmic Tone Mapping) ---
   const VS = `attribute vec3 aPos,aNor;attribute vec2 aUv;attribute vec4 aCol;uniform mat4 uMVP,uModel;varying vec3 vNor,vWorld;varying vec2 vUv;varying vec4 vCol;void main(){vec4 w=uModel*vec4(aPos,1.0);vWorld=w.xyz;vNor=mat3(uModel)*aNor;vUv=aUv;vCol=aCol;gl_Position=uMVP*vec4(aPos,1.0);}`;
-  const FS = `precision mediump float;varying vec3 vNor,vWorld;varying vec2 vUv;varying vec4 vCol;uniform vec3 uCam,uLightDir,uFogCol;uniform float uUseTex,uSpec;uniform sampler2D uTex;void main(){vec4 b=vCol;if(uUseTex>0.5)b*=texture2D(uTex,vUv);if(b.a<0.03)discard;vec3 N=normalize(vNor),L=normalize(uLightDir),V=normalize(uCam-vWorld),H=normalize(L+V);float d=max(dot(N,L),0.0);float h=N.y*0.5+0.5;vec3 amb=mix(vec3(0.26,0.29,0.36),vec3(0.50,0.54,0.62),h);float sp=pow(max(dot(N,H),0.0),32.0)*uSpec;vec3 c=b.rgb*(amb+d*vec3(0.52,0.50,0.46))+vec3(sp);float fog=clamp((length(uCam-vWorld)-18.0)/38.0,0.0,0.55);gl_FragColor=vec4(mix(c,uFogCol,fog),b.a);}`;
-  const mkSh = (t, s) => { const sh = gl.createShader(t); gl.shaderSource(sh, s); gl.compileShader(sh); return sh; };
-  const prog = gl.createProgram(); gl.attachShader(prog, mkSh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, mkSh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog); gl.useProgram(prog);
+  const FS = `precision mediump float;varying vec3 vNor,vWorld;varying vec2 vUv;varying vec4 vCol;uniform vec3 uCam,uLightDir,uFogCol;uniform float uUseTex,uUseDetail,uSpec,uUnlit;uniform sampler2D uTex,uDetailTex;vec3 aces(vec3 x){return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0);}void main(){vec4 b=vCol;if(uUseTex>0.5)b*=texture2D(uTex,vUv);if(b.a<0.03)discard;if(uUseDetail>0.5){float gr=texture2D(uDetailTex,vWorld.xz*1.65).r;b.rgb*=mix(0.91,1.07,gr);}if(uUnlit>0.5){gl_FragColor=vec4(b.rgb,b.a);return;}vec3 N=normalize(vNor),L=normalize(uLightDir),V=normalize(uCam-vWorld),H=normalize(L+V);float d1=max(dot(N,L),0.0);float d2=max(dot(N,normalize(vec3(-0.45,0.72,-0.35))),0.0);float h=N.y*0.5+0.5;vec3 amb=mix(vec3(0.36,0.38,0.42),vec3(0.68,0.72,0.78),h);float rim=pow(1.0-max(dot(N,V),0.0),3.0)*0.08;float sp=pow(max(dot(N,H),0.0),36.0)*uSpec;vec3 c=b.rgb*(amb+d1*vec3(0.50,0.49,0.46)+d2*vec3(0.22,0.24,0.28))+vec3(sp+rim);c=aces(c*1.04);float dist=length(uCam-vWorld);float fog=clamp((dist-24.0)/44.0,0.0,0.42);gl_FragColor=vec4(mix(c,uFogCol,fog),b.a);}`;
+  const mkSh = (t, s) => { const sh = gl.createShader(t); gl.shaderSource(sh, s); gl.compileShader(sh); if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) console.error('Shader error:', gl.getShaderInfoLog(sh)); return sh; };
+  const prog = gl.createProgram(); gl.attachShader(prog, mkSh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, mkSh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog); if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) console.error('Program link error:', gl.getProgramInfoLog(prog)); gl.useProgram(prog);
   const loc = {
     aPos: gl.getAttribLocation(prog, 'aPos'), aNor: gl.getAttribLocation(prog, 'aNor'), aUv: gl.getAttribLocation(prog, 'aUv'), aCol: gl.getAttribLocation(prog, 'aCol'),
     uMVP: gl.getUniformLocation(prog, 'uMVP'), uModel: gl.getUniformLocation(prog, 'uModel'), uCam: gl.getUniformLocation(prog, 'uCam'),
-    uLightDir: gl.getUniformLocation(prog, 'uLightDir'), uFogCol: gl.getUniformLocation(prog, 'uFogCol'), uUseTex: gl.getUniformLocation(prog, 'uUseTex'), uSpec: gl.getUniformLocation(prog, 'uSpec'), uTex: gl.getUniformLocation(prog, 'uTex'),
+    uLightDir: gl.getUniformLocation(prog, 'uLightDir'), uFogCol: gl.getUniformLocation(prog, 'uFogCol'),
+    uUseTex: gl.getUniformLocation(prog, 'uUseTex'), uUseDetail: gl.getUniformLocation(prog, 'uUseDetail'),
+    uSpec: gl.getUniformLocation(prog, 'uSpec'), uUnlit: gl.getUniformLocation(prog, 'uUnlit'),
+    uTex: gl.getUniformLocation(prog, 'uTex'), uDetailTex: gl.getUniformLocation(prog, 'uDetailTex'),
   };
+  let _anisoExt = gl.getExtension('EXT_texture_filter_anisotropic');
   function makeTex(cnv, rep = false) {
     const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cnv);
@@ -293,8 +312,7 @@
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, rep ? gl.REPEAT : gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, rep ? gl.REPEAT : gl.CLAMP_TO_EDGE);
-    const ext = gl.getExtension('EXT_texture_filter_anisotropic');
-    if (ext) gl.texParameterf(gl.TEXTURE_2D, ext.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+    if (_anisoExt) gl.texParameterf(gl.TEXTURE_2D, _anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(_anisoExt.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
     return t;
   }
 
@@ -310,96 +328,191 @@
     { x: 3.8, z: 1.75, w: 0.24, d: 6.5, h: WALL_H },
   ];
 
-  // Richer, glare-free HD Arena Floor Texture (1024px)
-  function createFloorTex() {
-    const S = 1024, c = document.createElement('canvas'); c.width = c.height = S;
-    const g = c.getContext('2d'), px = v => ((v + 10) / 20) * S, sz = v => (v / 20) * S;
-    g.fillStyle = '#c8d3df'; g.fillRect(0, 0, S, S);
-    for (let i = 0; i < 6500; i++) {
-      g.fillStyle = i % 2 === 0 ? 'rgba(15,23,42,0.04)' : 'rgba(255,255,255,0.05)';
-      g.fillRect(Math.random() * S, Math.random() * S, 2, 2);
+  // --- SAFMC 2027 Science Centre Singapore Annexe Hall Textures ---
+  function createDetailTex() {
+    const S = 128, c = document.createElement('canvas'); c.width = c.height = S;
+    const g = c.getContext('2d'), img = g.createImageData(S, S), d = img.data;
+    // Subtle seamless exhibition vinyl/carpet micro-grain (sharp at 15cm FPV!)
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const i = (y * S + x) * 4;
+      const weave = ((x ^ y) & 1) ? 5 : -5;
+      const n = ((Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1 + 1) % 1;
+      const v = Math.max(0, Math.min(255, Math.round(128 + weave + (n - 0.5) * 32)));
+      d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255;
     }
-    // Distinct matte colors (easy to read in FPV!)
-    g.fillStyle = '#e5b8aa'; g.fillRect(px(-10), px(5), sz(15), sz(5));       // Pantry
-    g.fillStyle = '#97cf76'; g.fillRect(px(5), px(5), sz(5), sz(5));         // Launchpad
-    g.fillStyle = '#9cc9f0'; g.fillRect(px(-10), px(-10), sz(6), sz(9));     // IC Maker
-    g.fillStyle = '#cfb2e3'; g.fillRect(px(-3.8), px(-10), sz(13.8), sz(5)); // Serving Counter
-    g.fillStyle = '#e5d98a'; g.fillRect(px(3.9), px(-4.8), sz(6.1), sz(9.6));// Oven
+    g.putImageData(img, 0, 0);
+    return makeTex(c, true);
+  }
+  function createFloorTex() {
+    const S = 2048, c = document.createElement('canvas'); c.width = c.height = S;
+    const g = c.getContext('2d'), px = v => ((v + 10) / 20) * S, sz = v => (v / 20) * S;
+    // Base neutral exhibition carpet/vinyl (matches Science Centre Annexe Hall)
+    g.fillStyle = '#dde3ea'; g.fillRect(0, 0, S, S);
 
+    // Authentic SAFMC 2027 Booklet v2.0 p.11 legend regions (matte glare-free colors)
+    g.fillStyle = '#ecd0c6'; g.fillRect(px(-10), px(5), sz(15), sz(5));       // Pantry
+    g.fillStyle = '#b4dca0'; g.fillRect(px(5), px(5), sz(5), sz(5));         // Launchpad
+    g.fillStyle = '#bddaf3'; g.fillRect(px(-10), px(-10), sz(6), sz(9));     // IC Maker
+    g.fillStyle = '#dcd0ea'; g.fillRect(px(-3.8), px(-10), sz(13.8), sz(5)); // Serving Counter
+    g.fillStyle = '#efe6b3'; g.fillRect(px(3.9), px(-4.8), sz(6.1), sz(9.6));// Oven
+
+    // Subtle 1m tape grid
     for (let i = -10; i <= 10; i++) {
-      g.strokeStyle = i % 5 === 0 ? 'rgba(15,23,42,0.28)' : 'rgba(15,23,42,0.10)';
-      g.lineWidth = i % 5 === 0 ? 2 : 1;
+      g.strokeStyle = i % 5 === 0 ? 'rgba(15,23,42,0.18)' : 'rgba(15,23,42,0.07)';
+      g.lineWidth = i % 5 === 0 ? 3 : 1.5;
       g.beginPath(); g.moveTo(px(i), 0); g.lineTo(px(i), S); g.stroke();
       g.beginPath(); g.moveTo(0, px(i)); g.lineTo(S, px(i)); g.stroke();
     }
-    // Launchpad H
-    g.strokeStyle = '#14532d'; g.lineWidth = 8; g.beginPath(); g.arc(px(7.5), px(7.5), sz(1.75), 0, Math.PI * 2); g.stroke();
-    g.fillStyle = '#14532d'; g.fillRect(px(6.8), px(6.5), sz(0.32), sz(2.0)); g.fillRect(px(7.88), px(6.5), sz(0.32), sz(2.0)); g.fillRect(px(6.8), px(7.34), sz(1.4), sz(0.32));
+    // Baked soft Ambient Occlusion contact shadows along every opaque wall (0 FPS cost!)
+    const wallAO = (w) => {
+      g.save();
+      g.shadowColor = 'rgba(15,23,42,0.34)';
+      g.shadowBlur = sz(0.65);
+      g.fillStyle = 'rgba(15,23,42,0.42)';
+      g.fillRect(px(w.x - w.w / 2), px(w.z - w.d / 2), sz(w.w), sz(w.d));
+      g.restore();
+    };
+    WALLS.forEach(wallAO);
+    // Corner pillar AO dots
+    [[-10, -10], [10, -10], [10, 10], [-10, 10], [0, -10], [0, 10], [-10, 0], [10, 0]].forEach(([x, z]) => {
+      const grad = g.createRadialGradient(px(x), px(z), 2, px(x), px(z), sz(0.55));
+      grad.addColorStop(0, 'rgba(15,23,42,0.28)'); grad.addColorStop(1, 'rgba(15,23,42,0)');
+      g.fillStyle = grad; g.fillRect(px(x - 0.6), px(z - 0.6), sz(1.2), sz(1.2));
+    });
 
-    // Pickup Zones (2x2m)
+    // Launchpad H (white taped circle on green mat)
+    g.strokeStyle = '#ffffff'; g.lineWidth = 14; g.beginPath(); g.arc(px(7.5), px(7.5), sz(1.75), 0, Math.PI * 2); g.stroke();
+    g.strokeStyle = '#14532d'; g.lineWidth = 5; g.beginPath(); g.arc(px(7.5), px(7.5), sz(1.88), 0, Math.PI * 2); g.stroke();
+    g.fillStyle = '#ffffff'; g.fillRect(px(6.82), px(6.55), sz(0.28), sz(1.9)); g.fillRect(px(7.90), px(6.55), sz(0.28), sz(1.9)); g.fillRect(px(6.82), px(7.36), sz(1.36), sz(0.28));
+
+    // Pickup Zones (2x2m) matching Booklet p.16-17
     const drawP = (cx, cz, kind) => {
-      g.fillStyle = '#1e40af'; g.fillRect(px(cx - 1), px(cz - 1), sz(2), sz(2));
-      g.strokeStyle = '#e0f2fe'; g.lineWidth = 5; g.strokeRect(px(cx - 1), px(cz - 1), sz(2), sz(2));
+      g.save();
+      g.shadowColor = 'rgba(15,23,42,0.22)'; g.shadowBlur = sz(0.18);
+      g.fillStyle = '#1d4ed8'; g.fillRect(px(cx - 1), px(cz - 1), sz(2), sz(2));
+      g.restore();
+      g.strokeStyle = '#f8fafc'; g.lineWidth = 10; g.strokeRect(px(cx - 1), px(cz - 1), sz(2), sz(2));
       if (kind !== 'oven') {
-        g.save(); g.strokeStyle = 'rgba(255,255,255,0.65)'; g.lineWidth = 3; g.setLineDash([10, 7]);
+        g.save(); g.strokeStyle = 'rgba(255,255,255,0.75)'; g.lineWidth = 5; g.setLineDash([18, 12]);
         g.beginPath(); g.arc(px(cx), px(cz), sz(0.75), 0, Math.PI * 2); g.stroke(); g.restore();
       }
-      const xMark = (x, z, col) => { const d = sz(0.11); g.strokeStyle = col; g.lineWidth = 4; g.beginPath(); g.moveTo(px(x) - d, px(z) - d); g.lineTo(px(x) + d, px(z) + d); g.moveTo(px(x) + d, px(z) - d); g.lineTo(px(x) - d, px(z) + d); g.stroke(); };
+      const xMark = (x, z, col) => { const d = sz(0.10); g.strokeStyle = col; g.lineWidth = 7; g.beginPath(); g.moveTo(px(x) - d, px(z) - d); g.lineTo(px(x) + d, px(z) + d); g.moveTo(px(x) + d, px(z) - d); g.lineTo(px(x) - d, px(z) + d); g.stroke(); };
       if (kind === 'pantry') for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2 - Math.PI / 2 + Math.PI / 12; xMark(cx + Math.cos(a) * 0.75, cz + Math.sin(a) * 0.75, i % 2 === 0 ? '#4ade80' : '#f87171'); }
       else if (kind === 'icmaker') for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; xMark(cx + Math.cos(a) * 0.75, cz + Math.sin(a) * 0.75, '#ffffff'); }
-      else for (const ix of [-0.75, 0, 0.75]) for (const iz of [-0.75, 0.75]) xMark(cx + ix, cz + iz, '#e2e8f0');
+      else for (const ix of [-0.75, 0, 0.75]) for (const iz of [-0.75, 0.75]) xMark(cx + ix, cz + iz, '#f1f5f9');
     };
     drawP(PANTRY_P.x, PANTRY_P.z, 'pantry'); drawP(ICM_P.x, ICM_P.z, 'icmaker'); drawP(OVEN_P.x, OVEN_P.z, 'oven');
 
-    // High-contrast Drop Zones (SUGAR / FLOUR)
+    // Drop Zones (1.4x1.4m yellow)
     const drawD = (cx, cz, lbl) => {
-      g.fillStyle = '#facc15'; g.fillRect(px(cx - 0.7), px(cz - 0.7), sz(1.4), sz(1.4));
-      g.strokeStyle = '#713f12'; g.lineWidth = 8; g.strokeRect(px(cx - 0.7), px(cz - 0.7), sz(1.4), sz(1.4));
-      g.fillStyle = '#422006'; g.font = 'bold 21px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillText('DROP', px(cx), px(cz) - 13); g.fillText(lbl, px(cx), px(cz) + 12);
+      g.fillStyle = '#fde047'; g.fillRect(px(cx - 0.7), px(cz - 0.7), sz(1.4), sz(1.4));
+      g.strokeStyle = '#854d0e'; g.lineWidth = 14; g.strokeRect(px(cx - 0.7), px(cz - 0.7), sz(1.4), sz(1.4));
+      g.fillStyle = '#422006'; g.font = 'bold 42px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText('DROP', px(cx), px(cz) - 24); g.fillText(lbl, px(cx), px(cz) + 24);
     };
     drawD(ICM_D.x, ICM_D.z, 'SUGAR'); drawD(OVEN_D.x, OVEN_D.z, 'FLOUR');
 
-    // Serving Counters SC1-SC6
+    // Serving Counters SC1-SC6 (0.7x0.7m orange)
     SERVING_BOXES.forEach((b, i) => {
-      g.fillStyle = '#f59e0b'; g.fillRect(px(b.x - 0.35), px(b.z - 0.35), sz(0.7), sz(0.7));
-      g.strokeStyle = '#78350f'; g.lineWidth = 5; g.strokeRect(px(b.x - 0.35), px(b.z - 0.35), sz(0.7), sz(0.7));
-      g.fillStyle = '#451a03'; g.font = 'bold 18px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('SC' + (i + 1), px(b.x), px(b.z));
+      g.fillStyle = '#fb923c'; g.fillRect(px(b.x - 0.35), px(b.z - 0.35), sz(0.7), sz(0.7));
+      g.strokeStyle = '#7c2d12'; g.lineWidth = 10; g.strokeRect(px(b.x - 0.35), px(b.z - 0.35), sz(0.7), sz(0.7));
+      g.fillStyle = '#431407'; g.font = 'bold 32px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('SC' + (i + 1), px(b.x), px(b.z));
     });
 
-    // Red Pantry line
-    g.save(); g.strokeStyle = '#dc2626'; g.lineWidth = 10; g.setLineDash([22, 14]); g.beginPath(); g.moveTo(0, px(5)); g.lineTo(S, px(5)); g.stroke(); g.restore();
+    // Red dashed Pantry boundary (No Cross / No LOS beyond)
+    g.save(); g.strokeStyle = '#dc2626'; g.lineWidth = 18; g.setLineDash([42, 26]); g.beginPath(); g.moveTo(0, px(5)); g.lineTo(S, px(5)); g.stroke(); g.restore();
 
-    g.fillStyle = 'rgba(15,23,42,0.72)'; g.font = 'bold 25px sans-serif'; g.textAlign = 'center';
+    // Subtle taped border around 20x20m playfield
+    g.strokeStyle = '#0f172a'; g.lineWidth = 14; g.strokeRect(4, 4, S - 8, S - 8);
+
+    // Clean floor stencils
+    g.fillStyle = 'rgba(15,23,42,0.58)'; g.font = 'bold 46px sans-serif'; g.textAlign = 'center';
     g.fillText('PANTRY (NO CROSS)', px(-2.5), px(9.35));
-    g.fillText('LAUNCHPAD 5×5m', px(7.5), px(9.55));
-    g.fillText('IC MAKER', px(-7.0), px(-9.15));
+    g.fillText('LAUNCHPAD 5×5m', px(7.5), px(9.58));
+    g.fillText('ICE CREAM MAKER', px(-7.0), px(-9.18));
     g.fillText('SERVING COUNTER', px(0.0), px(-9.35));
-    g.fillText('OVEN', px(7.5), px(-3.6));
-    g.fillStyle = '#92400e'; g.font = 'bold 20px sans-serif'; g.fillText('CELAH ≥3m', px(-8.2), px(4.35));
+    g.fillText('OVEN', px(7.5), px(-3.65));
+    g.fillStyle = 'rgba(146,64,14,0.8)'; g.font = 'bold 36px sans-serif'; g.fillText('CELAH ≥ 3m', px(-7.5), px(4.35));
     return makeTex(c, false);
   }
+  // Modular Octanorm exhibition partition walls (off-white matte PVC + silver aluminum frames)
   function createWallTex() {
-    const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
-    g.fillStyle = '#334155'; g.fillRect(0, 0, 256, 256);
-    for (let x = 0; x < 256; x += 64) { g.strokeStyle = 'rgba(255,255,255,0.08)'; g.lineWidth = 2; g.strokeRect(x + 1, 1, 62, 254); }
-    g.fillStyle = '#0f172a'; g.fillRect(0, 224, 256, 32); g.fillStyle = '#f59e0b'; g.fillRect(0, 218, 256, 6);
+    const c = document.createElement('canvas'); c.width = 512; c.height = 512; const g = c.getContext('2d');
+    g.fillStyle = '#eef2f6'; g.fillRect(0, 0, 512, 512);
+    // Subtle vertical panel lighting sheen
+    for (let x = 0; x < 512; x += 256) {
+      const grad = g.createLinearGradient(x, 0, x + 256, 0);
+      grad.addColorStop(0, '#dde4ec'); grad.addColorStop(0.12, '#f1f5f9'); grad.addColorStop(0.88, '#eef2f6'); grad.addColorStop(1, '#d8e0e9');
+      g.fillStyle = grad; g.fillRect(x, 0, 256, 512);
+      // Brushed aluminum vertical Octanorm upright post
+      g.fillStyle = '#94a3b8'; g.fillRect(x, 0, 14, 512);
+      g.fillStyle = '#cbd5e1'; g.fillRect(x + 3, 0, 5, 512);
+      g.fillStyle = '#64748b'; g.fillRect(x + 12, 0, 2, 512);
+    }
+    // Top aluminum header rail + SAFMC blue-orange trim stripe
+    g.fillStyle = '#64748b'; g.fillRect(0, 0, 512, 16);
+    g.fillStyle = '#1d4ed8'; g.fillRect(0, 16, 512, 18);
+    g.fillStyle = '#f59e0b'; g.fillRect(0, 34, 512, 6);
+    // Bottom contact shadow & dark charcoal skirting kickplate
+    const ao = g.createLinearGradient(0, 390, 0, 480);
+    ao.addColorStop(0, 'rgba(15,23,42,0)'); ao.addColorStop(1, 'rgba(15,23,42,0.12)');
+    g.fillStyle = ao; g.fillRect(0, 390, 512, 90);
+    g.fillStyle = '#334155'; g.fillRect(0, 474, 512, 38);
+    g.fillStyle = '#94a3b8'; g.fillRect(0, 470, 512, 4);
     return makeTex(c, true);
   }
   function createNetTex() {
     const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
-    g.strokeStyle = 'rgba(203,213,225,0.34)'; g.lineWidth = 2;
-    for (let i = 0; i <= 128; i += 32) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 128); g.stroke(); g.beginPath(); g.moveTo(0, i); g.lineTo(128, i); g.stroke(); }
+    g.strokeStyle = 'rgba(20,26,34,0.46)'; g.lineWidth = 2.6;
+    for (let i = -128; i <= 256; i += 24) {
+      g.beginPath(); g.moveTo(i, 0); g.lineTo(i + 128, 128); g.stroke();
+      g.beginPath(); g.moveTo(i + 128, 0); g.lineTo(i, 128); g.stroke();
+    }
     return makeTex(c, true);
   }
-  const texFloor = createFloorTex(), texWall = createWallTex(), texNet = createNetTex();
+  function createBannerTex(title, sub, bg = '#1d4ed8', bar = '#f59e0b') {
+    const c = document.createElement('canvas'); c.width = 1024; c.height = 256; const g = c.getContext('2d');
+    const grad = g.createLinearGradient(0, 0, 1024, 256);
+    grad.addColorStop(0, bg); grad.addColorStop(1, '#1e3a8a');
+    g.fillStyle = grad; g.fillRect(0, 0, 1024, 256);
+    g.fillStyle = bar; g.fillRect(0, 0, 1024, 16); g.fillRect(0, 240, 1024, 16);
+    g.fillStyle = 'rgba(255,255,255,0.08)'; g.fillRect(36, 40, 952, 176);
+    g.fillStyle = '#ffffff'; g.font = 'bold 64px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(title, 512, 104);
+    g.fillStyle = '#fde68a'; g.font = 'bold 30px sans-serif';
+    g.fillText(sub, 512, 174);
+    return makeTex(c, false);
+  }
+  function createSignTex(label, sub, col = '#1d4ed8') {
+    const c = document.createElement('canvas'); c.width = 512; c.height = 160; const g = c.getContext('2d');
+    g.fillStyle = '#f8fafc'; g.fillRect(0, 0, 512, 160);
+    g.fillStyle = col; g.fillRect(0, 0, 512, 22); g.fillRect(0, 146, 512, 14);
+    g.strokeStyle = '#94a3b8'; g.lineWidth = 6; g.strokeRect(3, 3, 506, 154);
+    g.fillStyle = '#0f172a'; g.font = 'bold 52px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(label, 256, 74);
+    g.fillStyle = '#475569'; g.font = 'bold 24px sans-serif';
+    g.fillText(sub, 256, 122);
+    return makeTex(c, false);
+  }
+  const texDetail = createDetailTex(), texFloor = createFloorTex(), texWall = createWallTex(), texNet = createNetTex();
+  const texBanner = createBannerTex('SAFMC 2027 · MAN-MACHINE', 'SCIENCE CENTRE SINGAPORE · ANNEXE HALL · 20×20m ARENA');
+  const texSignPantry = createSignTex('PANTRY', 'NO TEAM CROSSING BEYOND RED LINE', '#dc2626');
+  const texSignIcm = createSignTex('ICE CREAM MAKER', 'DROP SUGAR → PICK FOAM BALL', '#0284c7');
+  const texSignOven = createSignTex('OVEN', 'DROP FLOUR → PICK CUBE BEANBAG', '#d97706');
+  const texSignWarn = createSignTex('NO FLYING OVER WALLS', 'MAX ALT UNDER TOP SAFETY NET', '#b91c1c');
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texDetail); gl.uniform1i(loc.uDetailTex, 1);
 
-  // --- Mesh Builder ---
+  // --- Mesh Builder (auto-enforces outward CCW winding for reliable CULL_FACE!) ---
   class MB {
     constructor() { this.p = []; this.n = []; this.uv = []; this.c = []; }
     quad(a, b, c, d, nor, col, uv = [[0, 0], [1, 0], [1, 1], [0, 1]]) {
-      const idx = [a, b, c, a, c, d], uvi = [uv[0], uv[1], uv[2], uv[0], uv[2], uv[3]];
-      for (let i = 0; i < 6; i++) { this.p.push(...idx[i]); this.n.push(...nor); this.uv.push(...uvi[i]); this.c.push(col[0], col[1], col[2], col[3] ?? 1); }
+      // Check triangle (a,b,c) geometric normal against requested nor
+      const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+      const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+      const dot = (uy * vz - uz * vy) * nor[0] + (uz * vx - ux * vz) * nor[1] + (ux * vy - uy * vx) * nor[2];
+      const pts = dot >= 0 ? [a, b, c, a, c, d] : [a, c, b, a, d, c];
+      const uvi = dot >= 0 ? [uv[0], uv[1], uv[2], uv[0], uv[2], uv[3]] : [uv[0], uv[2], uv[1], uv[0], uv[3], uv[2]];
+      for (let i = 0; i < 6; i++) { this.p.push(...pts[i]); this.n.push(...nor); this.uv.push(...uvi[i]); this.c.push(col[0], col[1], col[2], col[3] ?? 1); }
     }
     box(x, y, z, w, h, d, col, uvs = [1, 1]) {
       const hw = w / 2, hh = h / 2, hd = d / 2, x0 = x - hw, x1 = x + hw, y0 = y - hh, y1 = y + hh, z0 = z - hd, z1 = z + hd, [u, v] = uvs;
@@ -410,14 +523,14 @@
       this.quad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [1, 0, 0], col, [[0, v], [u, v], [u, 0], [0, 0]]);
       this.quad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [-1, 0, 0], col, [[0, v], [u, v], [u, 0], [0, 0]]);
     }
-    sphere(r, lat, lon, col) {
+    sphere(r, lat, lon, col, cy = 0) {
       for (let i = 0; i < lat; i++) {
         const t0 = i / lat * Math.PI, t1 = (i + 1) / lat * Math.PI;
         for (let j = 0; j < lon; j++) {
           const p0 = j / lon * Math.PI * 2, p1 = (j + 1) / lon * Math.PI * 2;
-          const pt = (t, p) => [r * Math.sin(t) * Math.cos(p), r * Math.cos(t), r * Math.sin(t) * Math.sin(p)];
+          const pt = (t, p) => [r * Math.sin(t) * Math.cos(p), cy + r * Math.cos(t), r * Math.sin(t) * Math.sin(p)];
           const a = pt(t0, p0), b = pt(t0, p1), c = pt(t1, p1), d = pt(t1, p0), n = pt((t0 + t1) / 2, (p0 + p1) / 2);
-          this.quad(a, b, c, d, [n[0] / r, n[1] / r, n[2] / r], col);
+          this.quad(a, b, c, d, [n[0] / r, (n[1] - cy) / r, n[2] / r], col);
         }
       }
     }
@@ -428,83 +541,206 @@
         for (let k = 0; k < 3; k++) { this.n.push(0, 1, 0); this.uv.push(0.5, 0.5); this.c.push(col[0], col[1], col[2], col[3] ?? 1); }
       }
     }
+    ring(y, rIn, rOut, h, segs, col) {
+      for (let i = 0; i < segs; i++) {
+        const a0 = i / segs * Math.PI * 2, a1 = (i + 1) / segs * Math.PI * 2;
+        const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
+        const y0 = y - h / 2, y1 = y + h / 2;
+        this.quad([c0 * rIn, y1, s0 * rIn], [c0 * rOut, y1, s0 * rOut], [c1 * rOut, y1, s1 * rOut], [c1 * rIn, y1, s1 * rIn], [0, 1, 0], col);
+        this.quad([c0 * rOut, y0, s0 * rOut], [c0 * rIn, y0, s0 * rIn], [c1 * rIn, y0, s1 * rIn], [c1 * rOut, y0, s1 * rOut], [0, -1, 0], col);
+        const nx = (c0 + c1) * 0.5, nz = (s0 + s1) * 0.5, nl = Math.hypot(nx, nz) || 1;
+        this.quad([c0 * rOut, y0, s0 * rOut], [c1 * rOut, y0, s1 * rOut], [c1 * rOut, y1, s1 * rOut], [c0 * rOut, y1, s0 * rOut], [nx / nl, 0, nz / nl], col);
+        this.quad([c1 * rIn, y0, s1 * rIn], [c0 * rIn, y0, s0 * rIn], [c0 * rIn, y1, s0 * rIn], [c1 * rIn, y1, s1 * rIn], [-nx / nl, 0, -nz / nl], col);
+      }
+    }
+    strut(x0, y0, z0, x1, y1, z1, th, col) {
+      const mx = (x0 + x1) * 0.5, my = (y0 + y1) * 0.5, mz = (z0 + z1) * 0.5;
+      const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
+      const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy, dz) / (th * 1.4)));
+      if (steps <= 1 || Math.abs(dy) > 0.01) {
+        this.box(mx, my, mz, Math.max(th, Math.abs(dx)), Math.max(th, Math.abs(dy)), Math.max(th, Math.abs(dz)), col);
+      } else {
+        for (let i = 0; i < steps; i++) {
+          const t = (i + 0.5) / steps;
+          this.box(x0 + dx * t, y0 + dy * t, z0 + dz * t, th * 1.25, th, th * 1.25, col);
+        }
+      }
+    }
     build() {
       const mk = a => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(a), gl.STATIC_DRAW); return b; };
       return { pos: mk(this.p), nor: mk(this.n), uv: mk(this.uv), col: mk(this.c), count: this.p.length / 3 };
     }
   }
-  function drawMesh(mesh, model, vp, tex = null, spec = 0.08) {
+  const _tmpMVP = new Float32Array(16);
+  let _lastMesh = null, _lastTex = undefined, _lastDet = -1, _lastSpec = -1, _lastUnlit = -1;
+  function resetDrawCache() { _lastMesh = null; _lastTex = undefined; _lastDet = -1; _lastSpec = -1; _lastUnlit = -1; }
+  function drawMesh(mesh, model, vp, tex = null, spec = 0.08, useDetail = 0, unlit = 0) {
     gl.uniformMatrix4fv(loc.uModel, false, model);
-    gl.uniformMatrix4fv(loc.uMVP, false, M4.mul(vp, model));
-    gl.uniform1f(loc.uUseTex, tex ? 1 : 0); gl.uniform1f(loc.uSpec, spec);
-    if (tex) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(loc.uTex, 0); }
-    const bd = (b, a, n) => { gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, n, gl.FLOAT, false, 0, 0); };
-    bd(mesh.pos, loc.aPos, 3); bd(mesh.nor, loc.aNor, 3); bd(mesh.uv, loc.aUv, 2); bd(mesh.col, loc.aCol, 4);
+    M4.mulInto(_tmpMVP, vp, model);
+    gl.uniformMatrix4fv(loc.uMVP, false, _tmpMVP);
+    if (_lastTex !== tex) {
+      _lastTex = tex;
+      gl.uniform1f(loc.uUseTex, tex ? 1 : 0);
+      if (tex) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(loc.uTex, 0); }
+    }
+    if (_lastDet !== useDetail) { _lastDet = useDetail; gl.uniform1f(loc.uUseDetail, useDetail); }
+    if (_lastSpec !== spec) { _lastSpec = spec; gl.uniform1f(loc.uSpec, spec); }
+    if (_lastUnlit !== unlit) { _lastUnlit = unlit; gl.uniform1f(loc.uUnlit, unlit); }
+    if (_lastMesh !== mesh) {
+      _lastMesh = mesh;
+      const bd = (b, a, n) => { gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, n, gl.FLOAT, false, 0, 0); };
+      bd(mesh.pos, loc.aPos, 3); bd(mesh.nor, loc.aNor, 3); bd(mesh.uv, loc.aUv, 2); bd(mesh.col, loc.aCol, 4);
+    }
     gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
   }
 
-  // Static Meshes
+  // --- Static Batched Arena & Science Centre Singapore Annexe Hall (only ~3 draw calls!) ---
   const floorMesh = (() => { const m = new MB(); m.quad([-10, 0, -10], [10, 0, -10], [10, 0, 10], [-10, 0, 10], [0, 1, 0], [1, 1, 1, 1]); return m.build(); })();
-  const outerMesh = (() => { const m = new MB(); m.box(0, -0.25, 0, 50, 0.46, 50, [0.13, 0.16, 0.22, 1]); return m.build(); })();
   const wallMesh = (() => { const m = new MB(); WALLS.forEach(w => m.box(w.x, w.h / 2, w.z, w.w, w.h, w.d, [1, 1, 1, 1], [Math.max(1, w.w / 2.2), 1])); return m.build(); })();
-  const pillarMesh = (() => { const m = new MB(); [[-10, -10], [10, -10], [10, 10], [-10, 10]].forEach(([x, z]) => m.box(x, NET_H / 2, z, 0.22, NET_H, 0.22, [0.35, 0.42, 0.52, 1])); return m.build(); })();
-  const netMesh = (() => {
+
+  // Single batched mesh for outer hall concrete, outer hall walls, ceiling truss, perimeter truss poles, Pilot Booth, Referee Table & Barriers!
+  const hallStaticMesh = (() => {
     const m = new MB();
-    m.quad([-10, 0, -10], [10, 0, -10], [10, NET_H, -10], [-10, NET_H, -10], [0, 0, 1], [1, 1, 1, 0.42], [[0, 0], [10, 0], [10, 2], [0, 2]]);
-    m.quad([10, 0, 10], [-10, 0, 10], [-10, NET_H, 10], [10, NET_H, 10], [0, 0, -1], [1, 1, 1, 0.42], [[0, 0], [10, 0], [10, 2], [0, 2]]);
-    m.quad([-10, 0, 10], [-10, 0, -10], [-10, NET_H, -10], [-10, NET_H, 10], [1, 0, 0], [1, 1, 1, 0.42], [[0, 0], [10, 0], [10, 2], [0, 2]]);
-    m.quad([10, 0, -10], [10, 0, 10], [10, NET_H, 10], [10, NET_H, -10], [-1, 0, 0], [1, 1, 1, 0.42], [[0, 0], [10, 0], [10, 2], [0, 2]]);
-    m.quad([-10, NET_H, -10], [10, NET_H, -10], [10, NET_H, 10], [-10, NET_H, 10], [0, -1, 0], [1, 1, 1, 0.30], [[0, 0], [10, 0], [10, 10], [0, 10]]);
+    const concrete = [0.74, 0.77, 0.80, 1], hallWall = [0.85, 0.87, 0.90, 1], hallWainscot = [0.52, 0.56, 0.62, 1];
+    const alu = [0.68, 0.72, 0.77, 1], steelDark = [0.24, 0.28, 0.34, 1], boothWall = [0.88, 0.91, 0.95, 1];
+    const blue = [0.11, 0.30, 0.62, 1], orange = [0.92, 0.45, 0.10, 1], wood = [0.66, 0.53, 0.38, 1];
+
+    // Wide concrete exhibition hall floor
+    m.box(0, -0.06, 0, 60, 0.1, 60, concrete);
+    // Outer hall walls (±25m, 9.6m tall)
+    m.box(0, 4.8, -24.5, 50, 9.6, 0.4, hallWall);
+    m.box(0, 4.8, 24.5, 50, 9.6, 0.4, hallWall);
+    m.box(-24.5, 4.8, 0, 0.4, 9.6, 50, hallWall);
+    m.box(24.5, 4.8, 0, 0.4, 9.6, 50, hallWall);
+    // Lower acoustic wainscoting band around hall
+    m.box(0, 1.3, -24.25, 49, 2.6, 0.08, hallWainscot);
+    m.box(0, 1.3, 24.25, 49, 2.6, 0.08, hallWainscot);
+    m.box(-24.25, 1.3, 0, 0.08, 2.6, 49, hallWainscot);
+    m.box(24.25, 1.3, 0, 0.08, 2.6, 49, hallWainscot);
+    // Ceiling deck
+    m.box(0, 9.6, 0, 50, 0.2, 50, [0.46, 0.50, 0.55, 1]);
+    // Overhead exposed steel roof truss grid (real Annexe Hall look!)
+    for (let z = -18; z <= 18; z += 9) m.box(0, 8.75, z, 49, 0.42, 0.28, steelDark);
+    for (let x = -18; x <= 18; x += 9) m.box(x, 9.05, 0, 0.26, 0.28, 49, [0.36, 0.40, 0.46, 1]);
+
+    // 20x20m Playfield perimeter aluminum truss uprights + top rails
+    [[-10, -10], [10, -10], [10, 10], [-10, 10], [0, -10], [0, 10], [-10, 0], [10, 0]].forEach(([x, z]) => {
+      m.box(x, NET_H / 2, z, 0.22, NET_H, 0.22, alu);
+      m.box(x, 0.10, z, 0.44, 0.20, 0.44, steelDark); // base flange
+    });
+    m.box(0, NET_H, -10, 20.4, 0.16, 0.16, alu);
+    m.box(0, NET_H, 10, 20.4, 0.16, 0.16, alu);
+    m.box(-10, NET_H, 0, 0.16, 0.16, 20.4, alu);
+    m.box(10, NET_H, 0, 0.16, 0.16, 20.4, alu);
+
+    // Wall top aluminum cap rails (clean crisp silhouette!)
+    WALLS.forEach(w => m.box(w.x, w.h + 0.03, w.z, w.w + 0.06, 0.07, w.d + 0.06, alu));
+
+    // Pilot Booth (No LOS behind Pantry red line, §3.3.3 #3a)
+    m.box(-2.0, 1.15, 13.0, 3.2, 2.3, 0.14, boothWall);  // back wall
+    m.box(-3.55, 1.15, 12.1, 0.14, 2.3, 1.9, boothWall); // left wall
+    m.box(-0.45, 1.15, 12.1, 0.14, 2.3, 1.9, boothWall); // right wall
+    m.box(-2.0, 2.34, 12.1, 3.3, 0.10, 2.0, blue);       // header fascia
+    m.box(-2.0, 0.78, 12.35, 2.4, 0.06, 0.7, wood);      // pilot desk
+    m.box(-2.0, 1.06, 12.48, 0.65, 0.42, 0.05, steelDark);// VRX monitor
+    m.box(-2.0, 0.44, 11.75, 0.46, 0.06, 0.46, steelDark);// chair seat
+
+    // Referee / Safety Inspection Table (east of Pilot Booth)
+    m.box(4.8, 0.74, 12.3, 2.6, 0.06, 0.85, [0.92, 0.94, 0.97, 1]);
+    m.box(3.65, 0.37, 12.0, 0.06, 0.74, 0.06, steelDark);
+    m.box(5.95, 0.37, 12.0, 0.06, 0.74, 0.06, steelDark);
+    m.box(3.65, 0.37, 12.6, 0.06, 0.74, 0.06, steelDark);
+    m.box(5.95, 0.37, 12.6, 0.06, 0.74, 0.06, steelDark);
+    m.box(4.8, 0.42, 11.9, 2.58, 0.64, 0.04, blue); // table skirt
+
+    // Crowd safety stanchions + belt along outside of Pantry net
+    for (let x = -9; x <= 9; x += 3) m.box(x, 0.46, 10.9, 0.08, 0.92, 0.08, steelDark);
+    m.box(0, 0.82, 10.9, 18.0, 0.08, 0.04, orange);
+
+    // Subtle exhibition floor edge carpet runner outside arena
+    m.box(0, 0.002, 11.9, 20.6, 0.004, 3.4, [0.22, 0.27, 0.36, 1]);
     return m.build();
   })();
 
-  // Payload Meshes (with metallic steel plate on top for magnetic pickup!)
-  const greenBagMesh = (() => { const m = new MB(); m.box(0, 0.02, 0, 0.14, 0.04, 0.14, [0.09, 0.65, 0.29, 1]); m.box(0, 0.048, 0, 0.10, 0.018, 0.10, [0.16, 0.80, 0.38, 1]); m.box(0, 0.072, 0, 0.055, 0.008, 0.055, [0.85, 0.88, 0.92, 1]); return m.build(); })();
-  const redBagMesh = (() => { const m = new MB(); m.box(0, 0.02, 0, 0.14, 0.04, 0.14, [0.82, 0.15, 0.15, 1]); m.box(0, 0.048, 0, 0.10, 0.018, 0.10, [0.94, 0.28, 0.28, 1]); m.box(0, 0.072, 0, 0.055, 0.008, 0.055, [0.85, 0.88, 0.92, 1]); return m.build(); })();
-  const ballMesh = (() => { const m = new MB(); m.sphere(0.052, 12, 16, [0.90, 0.93, 0.96, 1]); m.box(0, 0.058, 0, 0.05, 0.008, 0.05, [0.82, 0.86, 0.90, 1]); return m.build(); })();
-  const cubeMesh = (() => { const m = new MB(); m.box(0, 0.04, 0, 0.08, 0.08, 0.08, [0.42, 0.49, 0.59, 1]); m.box(0, 0.086, 0, 0.05, 0.008, 0.05, [0.85, 0.88, 0.92, 1]); return m.build(); })();
+  // Unlit bright high-bay LED ceiling light strips (real Singapore Annexe Hall lighting!)
+  const hallLightsMesh = (() => {
+    const m = new MB();
+    for (let z = -15; z <= 15; z += 10) for (let x = -15; x <= 15; x += 7.5) {
+      m.box(x, 8.50, z, 2.6, 0.08, 0.85, [0.99, 0.99, 0.96, 1]);
+    }
+    return m.build();
+  })();
 
-  // Low-profile GSE Penjepit / Spring-Clip Cradle Meshes (keeps payload bottom <= 1cm!)
+  // Authentic wall signs & SAFMC 2027 Banner (quads slightly off wall face)
+  const bannerMesh = (() => { const m = new MB(); m.quad([-9.5, 4.4, -24.18], [9.5, 4.4, -24.18], [9.5, 8.1, -24.18], [-9.5, 8.1, -24.18], [0, 0, 1], [1, 1, 1, 1], [[0, 1], [1, 1], [1, 0], [0, 0]]); return m.build(); })();
+  const signPantryMesh = (() => { const m = new MB(); m.quad([-2.5, 1.55, 5.02], [1.1, 1.55, 5.02], [1.1, 2.65, 5.02], [-2.5, 2.65, 5.02], [0, 0, 1], [1, 1, 1, 1], [[0, 1], [1, 1], [1, 0], [0, 0]]); return m.build(); })();
+  const signWarnMesh = (() => { const m = new MB(); m.quad([-0.6, 1.6, -4.86], [2.8, 1.6, -4.86], [2.8, 2.65, -4.86], [-0.6, 2.65, -4.86], [0, 0, 1], [1, 1, 1, 1], [[0, 1], [1, 1], [1, 0], [0, 0]]); return m.build(); })();
+  const signIcmMesh = (() => { const m = new MB(); m.quad([-4.14, 1.55, -8.3], [-4.14, 1.55, -4.9], [-4.14, 2.60, -4.9], [-4.14, 2.60, -8.3], [-1, 0, 0], [1, 1, 1, 1], [[0, 1], [1, 1], [1, 0], [0, 0]]); return m.build(); })();
+  const signOvenMesh = (() => { const m = new MB(); m.quad([3.94, 1.55, 3.2], [3.94, 1.55, -0.2], [3.94, 2.60, -0.2], [3.94, 2.60, 3.2], [1, 0, 0], [1, 1, 1, 1], [[0, 1], [1, 1], [1, 0], [0, 0]]); return m.build(); })();
+
+  const netMesh = (() => {
+    const m = new MB();
+    m.quad([-10, 0, -10], [10, 0, -10], [10, NET_H, -10], [-10, NET_H, -10], [0, 0, 1], [1, 1, 1, 0.55], [[0, 0], [16, 0], [16, 3.5], [0, 3.5]]);
+    m.quad([10, 0, 10], [-10, 0, 10], [-10, NET_H, 10], [10, NET_H, 10], [0, 0, -1], [1, 1, 1, 0.55], [[0, 0], [16, 0], [16, 3.5], [0, 3.5]]);
+    m.quad([-10, 0, 10], [-10, 0, -10], [-10, NET_H, -10], [-10, NET_H, 10], [1, 0, 0], [1, 1, 1, 0.55], [[0, 0], [16, 0], [16, 3.5], [0, 3.5]]);
+    m.quad([10, 0, -10], [10, 0, 10], [10, NET_H, 10], [10, NET_H, -10], [-1, 0, 0], [1, 1, 1, 0.55], [[0, 0], [16, 0], [16, 3.5], [0, 3.5]]);
+    m.quad([-10, NET_H, -10], [10, NET_H, -10], [10, NET_H, 10], [-10, NET_H, 10], [0, -1, 0], [1, 1, 1, 0.34], [[0, 0], [16, 0], [16, 16], [0, 16]]);
+    return m.build();
+  })();
+
+  // --- 1:1 EXACT SAFMC 2027 Booklet v2.0 Payload Meshes (p.14-15) ---
+  // Regular beanbags: 12×12 cm (85g) pillowy stitched PU + steel pickup plate
+  const greenBagMesh = (() => {
+    const m = new MB();
+    m.box(0, 0.015, 0, 0.12, 0.030, 0.12, [0.06, 0.58, 0.25, 1]);
+    m.box(0, 0.015, 0, 0.124, 0.005, 0.124, [0.03, 0.35, 0.15, 1]); // stitched seam rim
+    m.box(0, 0.036, 0, 0.094, 0.016, 0.094, [0.12, 0.72, 0.32, 1]);
+    m.box(0, 0.048, 0, 0.046, 0.006, 0.046, [0.76, 0.80, 0.86, 1]); // steel pickup plate
+    return m.build();
+  })();
+  const redBagMesh = (() => {
+    const m = new MB();
+    m.box(0, 0.015, 0, 0.12, 0.030, 0.12, [0.78, 0.14, 0.14, 1]);
+    m.box(0, 0.015, 0, 0.124, 0.005, 0.124, [0.46, 0.08, 0.08, 1]); // stitched seam rim
+    m.box(0, 0.036, 0, 0.094, 0.016, 0.094, [0.89, 0.24, 0.22, 1]);
+    m.box(0, 0.048, 0, 0.046, 0.006, 0.046, [0.76, 0.80, 0.86, 1]); // steel pickup plate
+    return m.build();
+  })();
+  // Foam ball: Ø 9.0 cm (r = 0.045 m, 42g) + top steel tab
+  const ballMesh = (() => {
+    const m = new MB();
+    m.sphere(0.045, 12, 16, [0.95, 0.94, 0.90, 1]);
+    m.box(0, 0.048, 0, 0.038, 0.005, 0.038, [0.76, 0.80, 0.86, 1]);
+    return m.build();
+  })();
+  // Cube beanbag (brownie): 6×6×6 cm (30g) + seam + top steel tab
+  const cubeMesh = (() => {
+    const m = new MB();
+    m.box(0, 0.030, 0, 0.06, 0.06, 0.06, [0.36, 0.26, 0.20, 1]);
+    m.box(0, 0.030, 0, 0.063, 0.005, 0.063, [0.22, 0.15, 0.11, 1]);
+    m.box(0, 0.063, 0, 0.038, 0.005, 0.038, [0.76, 0.80, 0.86, 1]);
+    return m.build();
+  })();
+
+  // Low-profile GSE Penjepit / Spring-Clip Cradle Meshes matched to exact 1:1 payloads
   function makeClampMesh(halfSpan, jawH, jawCol, baseCol) {
     const m = new MB();
-    // Thin ground base plate (~6mm)
-    m.box(0, 0.003, 0, halfSpan * 2 + 0.026, 0.006, halfSpan * 2 + 0.026, baseCol);
-    // 4 spring clip side jaws hugging the payload
-    const jThick = 0.014, jLen = Math.max(0.036, halfSpan * 0.72), off = halfSpan + jThick * 0.45;
+    m.box(0, 0.0025, 0, halfSpan * 2 + 0.024, 0.005, halfSpan * 2 + 0.024, baseCol);
+    const jThick = 0.011, jLen = Math.max(0.028, halfSpan * 0.68), off = halfSpan + jThick * 0.45;
     m.box(off, jawH * 0.5, 0, jThick, jawH, jLen, jawCol);
     m.box(-off, jawH * 0.5, 0, jThick, jawH, jLen, jawCol);
     m.box(0, jawH * 0.5, off, jLen, jawH, jThick, jawCol);
     m.box(0, jawH * 0.5, -off, jLen, jawH, jThick, jawCol);
-    // Tiny top lip tabs pointing inward so it reads clearly as a penjepit
-    m.box(off - 0.004, jawH + 0.003, 0, 0.018, 0.006, jLen * 0.65, jawCol);
-    m.box(-off + 0.004, jawH + 0.003, 0, 0.018, 0.006, jLen * 0.65, jawCol);
+    m.box(off - 0.003, jawH + 0.0025, 0, 0.014, 0.005, jLen * 0.65, jawCol);
+    m.box(-off + 0.003, jawH + 0.0025, 0, 0.014, 0.005, jLen * 0.65, jawCol);
     return m.build();
   }
-  const clampBagHeld = makeClampMesh(0.072, 0.028, [0.96, 0.70, 0.12, 1], [0.16, 0.21, 0.30, 1]);
-  const clampBagOpen = makeClampMesh(0.082, 0.022, [0.42, 0.48, 0.58, 0.78], [0.16, 0.21, 0.30, 0.75]);
-  const clampBallHeld = makeClampMesh(0.052, 0.038, [0.98, 0.74, 0.14, 1], [0.16, 0.21, 0.30, 1]);
-  const clampBallOpen = makeClampMesh(0.062, 0.030, [0.42, 0.48, 0.58, 0.78], [0.16, 0.21, 0.30, 0.75]);
-  const clampCubeHeld = makeClampMesh(0.042, 0.032, [0.96, 0.70, 0.12, 1], [0.16, 0.21, 0.30, 1]);
-  const clampCubeOpen = makeClampMesh(0.052, 0.024, [0.42, 0.48, 0.58, 0.78], [0.16, 0.21, 0.30, 0.75]);
-
-  // Drone & Magnet Coil Meshes
-  const droneBodyMesh = (() => {
-    const m = new MB();
-    m.box(0, 0, 0, 0.22, 0.04, 0.24, [0.12, 0.15, 0.20, 1]);
-    m.box(0, 0.045, 0.01, 0.11, 0.05, 0.17, [0.07, 0.09, 0.13, 1]);
-    m.box(0, 0.01, -0.14, 0.075, 0.05, 0.06, [0.02, 0.58, 0.92, 1]);
-    [[0.24, 0.24, [0.95, 0.2, 0.2, 1]], [0.24, -0.24, [0.15, 0.85, 0.35, 1]], [-0.24, 0.24, [0.95, 0.2, 0.2, 1]], [-0.24, -0.24, [0.15, 0.85, 0.35, 1]]].forEach(([x, z, led]) => {
-      for (let t = 0.2; t <= 1.0; t += 0.2) m.box(x * t, 0.01, z * t, 0.05, 0.02, 0.05, [0.15, 0.19, 0.26, 1]);
-      m.box(x, 0.032, z, 0.06, 0.045, 0.06, [0.25, 0.30, 0.38, 1]);
-      m.box(x, -0.005, z, 0.035, 0.016, 0.035, led);
-    });
-    return m.build();
-  })();
-  const coilActiveMesh = (() => { const m = new MB(); m.box(0, 0, 0, 0.05, 0.028, 0.05, [0.10, 0.78, 0.98, 1]); return m.build(); })();
-  const coilHeldMesh = (() => { const m = new MB(); m.box(0, 0, 0, 0.05, 0.028, 0.05, [0.98, 0.65, 0.10, 1]); return m.build(); })();
-  const coilIdleMesh = (() => { const m = new MB(); m.box(0, 0, 0, 0.045, 0.024, 0.045, [0.28, 0.33, 0.42, 1]); return m.build(); })();
-  const propDiscMesh = (() => { const m = new MB(); m.disc(0, 0.15, 18, [0.35, 0.78, 0.98, 0.35]); return m.build(); })();
-  const shadowMesh = (() => { const m = new MB(); m.disc(0.008, 0.36, 16, [0.02, 0.04, 0.08, 0.38]); return m.build(); })();
+  const clampBagHeld = makeClampMesh(0.062, 0.024, [0.96, 0.68, 0.10, 1], [0.18, 0.22, 0.30, 1]);
+  const clampBagOpen = makeClampMesh(0.072, 0.018, [0.46, 0.52, 0.62, 0.80], [0.18, 0.22, 0.30, 0.72]);
+  const clampBallHeld = makeClampMesh(0.046, 0.034, [0.96, 0.68, 0.10, 1], [0.18, 0.22, 0.30, 1]);
+  const clampBallOpen = makeClampMesh(0.056, 0.026, [0.46, 0.52, 0.62, 0.80], [0.18, 0.22, 0.30, 0.72]);
+  const clampCubeHeld = makeClampMesh(0.032, 0.028, [0.96, 0.68, 0.10, 1], [0.18, 0.22, 0.30, 1]);
+  const clampCubeOpen = makeClampMesh(0.042, 0.020, [0.46, 0.52, 0.62, 0.80], [0.18, 0.22, 0.30, 0.72]);
 
   // --- Hex Ring 6-Electromagnet Config (Ø 35 cm) ---
   const SLOT_R = 0.175;
@@ -514,6 +750,43 @@
   });
   const DROP_ORDER = [0, 3, 1, 4, 2, 5]; // balanced opposite order
   let activeSlot = 0;
+
+  // --- Upgraded Carbon Quad-X + Physical Hex-Ring Drone + Spinning 2-Blade Props ---
+  const droneBodyMesh = (() => {
+    const m = new MB();
+    const carbon = [0.11, 0.13, 0.16, 1], carbonDk = [0.06, 0.07, 0.09, 1], alu = [0.58, 0.64, 0.72, 1];
+    // Bottom & top carbon plates + standoffs
+    m.box(0, -0.008, 0, 0.19, 0.010, 0.23, carbon);
+    m.box(0, 0.032, 0, 0.15, 0.008, 0.19, carbon);
+    [[-0.065, -0.085], [0.065, -0.085], [-0.065, 0.085], [0.065, 0.085]].forEach(([x, z]) => m.box(x, 0.012, z, 0.012, 0.036, 0.012, alu));
+    // 4S LiPo battery pack strapped on top + XT60 accent
+    m.box(0, 0.058, 0.01, 0.078, 0.044, 0.145, [0.10, 0.14, 0.22, 1]);
+    m.box(0, 0.060, 0.01, 0.082, 0.012, 0.026, [0.96, 0.62, 0.08, 1]); // battery strap
+    // Front DJI O4-style FPV camera pod + lens
+    m.box(0, 0.014, -0.145, 0.056, 0.042, 0.048, [0.08, 0.45, 0.85, 1]);
+    m.box(0, 0.014, -0.172, 0.026, 0.026, 0.012, [0.05, 0.07, 0.10, 1]);
+    // Rear digital VTX antenna mast
+    m.box(0, 0.078, 0.115, 0.010, 0.085, 0.010, carbonDk);
+    m.box(0, 0.125, 0.115, 0.020, 0.024, 0.020, [0.95, 0.25, 0.12, 1]);
+    // Physical hexagonal carrier ring (Ø 35cm) + radial struts holding 6 electromagnets
+    m.ring(-0.032, SLOT_R - 0.012, SLOT_R + 0.012, 0.012, 18, [0.16, 0.20, 0.26, 1]);
+    SLOTS.forEach(sl => m.strut(0, -0.022, 0, sl.lx, -0.022, sl.lz, 0.010, carbonDk));
+    // 4 Diagonal arms, motor bells, hubs & bright orientation LEDs
+    [[0.24, 0.24, [0.95, 0.18, 0.18, 1]], [0.24, -0.24, [0.10, 0.90, 0.35, 1]], [-0.24, 0.24, [0.95, 0.18, 0.18, 1]], [-0.24, -0.24, [0.10, 0.90, 0.35, 1]]].forEach(([x, z, led]) => {
+      m.strut(x * 0.18, 0.004, z * 0.18, x, 0.004, z, 0.020, carbon);
+      m.box(x, 0.028, z, 0.050, 0.036, 0.050, [0.26, 0.32, 0.40, 1]);
+      m.box(x, 0.050, z, 0.018, 0.014, 0.018, alu);
+      m.box(x, -0.008, z, 0.030, 0.010, 0.030, led);
+    });
+    return m.build();
+  })();
+  const coilActiveMesh = (() => { const m = new MB(); m.box(0, 0, 0, 0.044, 0.024, 0.044, [0.06, 0.72, 0.98, 1]); return m.build(); })();
+  const coilHeldMesh = (() => { const m = new MB(); m.box(0, 0, 0, 0.044, 0.024, 0.044, [0.96, 0.62, 0.08, 1]); return m.build(); })();
+  const coilIdleMesh = (() => { const m = new MB(); m.box(0, 0, 0, 0.040, 0.020, 0.040, [0.28, 0.33, 0.42, 1]); return m.build(); })();
+  const propBladeMesh = (() => { const m = new MB(); m.box(0, 0, 0, 0.28, 0.004, 0.026, [0.08, 0.11, 0.15, 0.92]); return m.build(); })();
+  const propDiscMesh = (() => { const m = new MB(); m.disc(0, 0.145, 20, [0.18, 0.26, 0.36, 0.24]); return m.build(); })();
+  const shadowMesh = (() => { const m = new MB(); m.disc(0.006, 0.34, 18, [0.04, 0.06, 0.10, 0.30]); return m.build(); })();
+  const dwRingMesh = (() => { const m = new MB(); m.ring(0.007, 0.26, 0.34, 0.002, 24, [0.95, 0.98, 1.0, 0.22]); return m.build(); })();
 
   // --- Mission & Timer State ---
   const G = 9.81, RHO = 1.225;
@@ -718,18 +991,74 @@
       wobble: 0, wobPhase: 0, wobDirX: 1, wobDirZ: 0,
       clamped: true, bumpCd: 0, state: 'ground', slot: -1, scored: false
     });
+    // Exact 1:1 SAFMC 2027 Booklet v2.0 sizes (p.14-15): beanbag 12x12cm, foam ball Ø9cm, cube 6x6x6cm
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * Math.PI * 2 - Math.PI / 2 + Math.PI / 12;
-      payloads.push(mk(i % 2 === 0 ? 'green' : 'red', 0.085, 0.068, 0.08, PANTRY_P.x + Math.cos(a) * 0.75, 0.004, PANTRY_P.z + Math.sin(a) * 0.75));
+      payloads.push(mk(i % 2 === 0 ? 'green' : 'red', 0.085, 0.060, 0.056, PANTRY_P.x + Math.cos(a) * 0.75, 0.004, PANTRY_P.z + Math.sin(a) * 0.75));
     }
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2;
-      payloads.push(mk('ball', 0.042, 0.045, 0.115, ICM_P.x + Math.cos(a) * 0.75, 0.056, ICM_P.z + Math.sin(a) * 0.75));
+      payloads.push(mk('ball', 0.042, 0.045, 0.100, ICM_P.x + Math.cos(a) * 0.75, 0.049, ICM_P.z + Math.sin(a) * 0.75));
     }
     for (const ix of [-0.75, 0, 0.75]) for (const iz of [-0.75, 0.75]) {
-      payloads.push(mk('cube', 0.030, 0.034, 0.095, OVEN_P.x + ix, 0.004, OVEN_P.z + iz));
+      payloads.push(mk('cube', 0.030, 0.030, 0.070, OVEN_P.x + ix, 0.004, OVEN_P.z + iz));
     }
   }
+
+  // --- Lightweight Web Audio Synthesizer (0 MB assets!) ---
+  const sfx = {
+    ctx: null, enabled: true, motGain: null, motOsc1: null, motOsc2: null, motFilt: null, unlocked: false,
+    ensure() {
+      if (!this.enabled) return null;
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return null;
+        try {
+          this.ctx = new AC();
+          this.motOsc1 = this.ctx.createOscillator();
+          this.motOsc2 = this.ctx.createOscillator();
+          this.motFilt = this.ctx.createBiquadFilter();
+          this.motGain = this.ctx.createGain();
+          this.motOsc1.type = 'sawtooth'; this.motOsc2.type = 'triangle';
+          this.motOsc1.frequency.value = 110; this.motOsc2.frequency.value = 221;
+          this.motFilt.type = 'bandpass'; this.motFilt.frequency.value = 280; this.motFilt.Q.value = 1.6;
+          this.motGain.gain.value = 0.0;
+          this.motOsc1.connect(this.motFilt); this.motOsc2.connect(this.motFilt);
+          this.motFilt.connect(this.motGain); this.motGain.connect(this.ctx.destination);
+          this.motOsc1.start(); this.motOsc2.start();
+        } catch { return null; }
+      }
+      if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+      this.unlocked = true;
+      return this.ctx;
+    },
+    updateMotors() {
+      if (!this.ctx || !this.motGain) return;
+      const t = this.ctx.currentTime;
+      if (!this.enabled || !drone.armed) {
+        this.motGain.gain.setTargetAtTime(0, t, 0.06);
+        return;
+      }
+      const avg = (drone.motors[0] + drone.motors[1] + drone.motors[2] + drone.motors[3]) * 0.25;
+      const f = 92 + avg * 215;
+      this.motOsc1.frequency.setTargetAtTime(f, t, 0.04);
+      this.motOsc2.frequency.setTargetAtTime(f * 2.02, t, 0.04);
+      this.motFilt.frequency.setTargetAtTime(220 + avg * 900, t, 0.05);
+      this.motGain.gain.setTargetAtTime(Math.min(0.055, 0.008 + avg * 0.046), t, 0.05);
+    },
+    tone(freq, endFreq, dur, type, vol) {
+      const ctx = this.ensure(); if (!ctx) return;
+      const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = type; o.frequency.setValueAtTime(freq, t);
+      if (endFreq !== freq) o.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), t + dur);
+      g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + dur + 0.02);
+    },
+    klak() { this.tone(920, 145, 0.065, 'square', 0.09); this.tone(260, 180, 0.08, 'triangle', 0.08); },
+    drop() { this.tone(440, 190, 0.07, 'triangle', 0.06); },
+    bump(hard) { this.tone(hard ? 190 : 320, hard ? 68 : 160, hard ? 0.14 : 0.055, hard ? 'sawtooth' : 'triangle', hard ? 0.12 : 0.05); },
+    beep(freq = 740) { this.tone(freq, freq, 0.08, 'sine', 0.055); }
+  };
 
   function getSlotWorldPos(si) {
     const sl = SLOTS[si], cY = Math.cos(drone.yaw), sY = Math.sin(drone.yaw);
@@ -844,6 +1173,7 @@
     best.state = 'carried'; best.slot = t.slot; best.scored = false; best.clamped = false; best.wobble = 0;
     best.sx = 0; best.sz = 0; best.svx = 0; best.svz = 0;
     if (best.type === 'ball') ballPicked++; if (best.type === 'cube') cubePicked++;
+    sfx.klak();
     showAlert(`KLAK! ${best.type.toUpperCase()} (${Math.round(t.ov)}%) → EM#${t.slot + 1}`, 'success', 1.3);
     advanceActiveSlot();
   }
@@ -875,6 +1205,7 @@
     pl.vx = drone.vx * 0.94; pl.vy = drone.vy - 0.12; pl.vz = drone.vz * 0.94;
     activeSlot = slot;
     renderHexWidget();
+    sfx.drop();
     showAlert(`EM#${slot + 1} OFF → ${pl.type.toUpperCase()} jatuh!`, 'info', 1.1);
   }
 
@@ -1049,14 +1380,17 @@
     if (mode === '0.15') {
       btn.textContent = 'ALT: 0.15m (Z)';
       btn.className = 'px-2 py-1 rounded-lg font-semibold bg-emerald-500 text-slate-950 hover:bg-emerald-400';
+      sfx.beep(980);
       showAlert('Rangefinder Lock → Target 0.15 m (Pickup)', 'success', 1.2);
     } else if (mode === '1.00') {
       btn.textContent = 'ALT: 1.00m (Z)';
       btn.className = 'px-2 py-1 rounded-lg font-semibold bg-sky-500 text-white hover:bg-sky-400';
+      sfx.beep(720);
       showAlert('Rangefinder Lock → Target 1.00 m (Cruise)', 'info', 1.2);
     } else {
       btn.textContent = 'ALT: MAN (Z)';
       btn.className = 'px-2 py-1 rounded-lg font-semibold bg-white/10 border border-white/20 text-slate-200 hover:bg-white/20';
+      sfx.beep(520);
       showAlert('Altitude Preset: MANUAL', 'info', 1.0);
     }
   }
@@ -1231,6 +1565,7 @@
       if (bumpRings.length > 16) bumpRings.shift();
       shakeTimer = Math.max(shakeTimer, hard ? 0.20 : 0.11);
       shakeAmp = Math.max(shakeAmp, hard ? 0.055 : 0.022);
+      sfx.bump(hard);
     };
 
     for (const pl of payloads) {
@@ -1334,7 +1669,7 @@
         if (pl.state === 'falling') {
           pl.vy -= G * dt; pl.x += pl.vx * dt; pl.y += pl.vy * dt; pl.z += pl.vz * dt;
           bounceWalls(pl);
-          const fy = pl.type === 'ball' ? 0.056 : 0.004;
+          const fy = pl.type === 'ball' ? 0.049 : 0.004;
           if (pl.y <= fy) {
             pl.y = fy;
             if (Math.abs(pl.vy) > 0.55 && pl.type === 'ball') { pl.vy *= -0.35; pl.vx *= 0.65; pl.vz *= 0.65; }
@@ -1387,26 +1722,30 @@
   glCanvas.addEventListener('pointerup', () => dragging = false);
   glCanvas.addEventListener('wheel', e => { if (camMode !== 'iso') return; e.preventDefault(); orbDist = Math.max(8, Math.min(44, orbDist * (e.deltaY > 0 ? 1.09 : 0.92))); }, { passive: false });
 
-  let W = 1280, H = 720, dpr = 1;
+  let W = 1280, H = 720, dpr = 1, gfxQuality = 'med', propSpin = 0;
+  const _idMat = M4.id(), _tmpModel = new Float32Array(16), _tmpSub = new Float32Array(16), _tmpWorld = new Float32Array(16);
   function resize() {
     W = Math.max(200, window.innerWidth); H = Math.max(200, window.innerHeight);
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
-    glCanvas.width = W * dpr; glCanvas.height = H * dpr;
-    osdCanvas.width = W * dpr; osdCanvas.height = H * dpr;
+    const maxDpr = gfxQuality === 'low' ? 1.0 : gfxQuality === 'high' ? 2.0 : 1.35;
+    dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+    glCanvas.width = Math.round(W * dpr); glCanvas.height = Math.round(H * dpr);
+    osdCanvas.width = Math.round(W * dpr); osdCanvas.height = Math.round(H * dpr);
     octx.setTransform(dpr, 0, 0, dpr, 0, 0);
     gl.viewport(0, 0, glCanvas.width, glCanvas.height);
   }
 
   function renderGL() {
     gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    gl.clearColor(0.07, 0.10, 0.16, 1.0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK);
+    // Bright Science Centre Singapore Annexe Hall atmosphere!
+    gl.clearColor(0.80, 0.84, 0.89, 1.0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    resetDrawCache();
     const sY = Math.sin(drone.yaw), cY = Math.cos(drone.yaw);
     let eye, center, up = [0, 1, 0], fov = 56 * Math.PI / 180;
     if (camMode === 'fpv') {
       const tilt = drone.camTilt * Math.PI / 180;
       const isFront = (document.getElementById('pCamMount')?.value || 'front') === 'front';
       if (tilt > 1.3) {
-        // Real front-mounted nose camera looking straight down (shifted forward so 6 magnets sit below center, showing ahead at top!)
         const fwdOff = isFront ? 0.17 : 0.0;
         eye = [drone.x + sY * fwdOff, Math.max(0.46, drone.y + 0.24), drone.z - cY * fwdOff];
         fov = 104 * Math.PI / 180;
@@ -1418,11 +1757,11 @@
       center = [eye[0] + fwd[0], eye[1] + fwd[1], eye[2] + fwd[2]];
       if (Math.abs(fwd[1]) > 0.94) up = [sY, 0, -cY];
     } else if (camMode === 'chase') {
-      eye = [drone.x - sY * 3.6, Math.max(0.75, drone.y + 1.8), drone.z + cY * 3.6]; center = [drone.x, drone.y, drone.z]; fov = 58 * Math.PI / 180;
+      eye = [drone.x - sY * 3.5, Math.max(0.75, drone.y + 1.65), drone.z + cY * 3.5]; center = [drone.x, drone.y, drone.z]; fov = 58 * Math.PI / 180;
     } else if (camMode === 'top') {
       eye = [0, 29, 0.02]; center = [0, 0, 0]; up = [0, 0, -1]; fov = 44 * Math.PI / 180;
     } else {
-      eye = [Math.cos(orbPitch) * Math.sin(orbYaw) * orbDist, Math.sin(orbPitch) * orbDist, Math.cos(orbPitch) * Math.cos(orbYaw) * orbDist]; center = [0, 0.6, 0]; fov = 48 * Math.PI / 180;
+      eye = [Math.cos(orbPitch) * Math.sin(orbYaw) * orbDist, Math.sin(orbPitch) * orbDist, Math.cos(orbPitch) * Math.cos(orbYaw) * orbDist]; center = [0, 0.8, 0]; fov = 48 * Math.PI / 180;
     }
     if (shakeTimer > 0) {
       const s = shakeAmp * (shakeTimer / 0.20);
@@ -1432,42 +1771,89 @@
     }
     const vp = M4.mul(M4.persp(fov, W / H, 0.08, 120), M4.lookAt(eye, center, up));
     lastVP = vp;
-    gl.uniform3fv(loc.uCam, eye); gl.uniform3fv(loc.uLightDir, [0.42, 0.86, 0.28]); gl.uniform3fv(loc.uFogCol, [0.09, 0.13, 0.20]);
-    const id = M4.id();
-    drawMesh(outerMesh, id, vp, null, 0.02); drawMesh(floorMesh, id, vp, texFloor, 0.04); drawMesh(wallMesh, id, vp, texWall, 0.05); drawMesh(pillarMesh, id, vp, null, 0.14);
+    gl.uniform3fv(loc.uCam, eye); gl.uniform3fv(loc.uLightDir, [0.35, 0.90, 0.25]); gl.uniform3fv(loc.uFogCol, [0.80, 0.84, 0.89]);
+    const useDet = gfxQuality === 'low' ? 0 : 1;
+
+    // 1) Batched Annexe Hall + LED ceiling lights + Octanorm walls + signs
+    drawMesh(hallStaticMesh, _idMat, vp, null, 0.06, 0, 0);
+    drawMesh(hallLightsMesh, _idMat, vp, null, 0, 0, 1);
+    drawMesh(floorMesh, _idMat, vp, texFloor, 0.05, useDet, 0);
+    drawMesh(wallMesh, _idMat, vp, texWall, 0.08, 0, 0);
+    drawMesh(bannerMesh, _idMat, vp, texBanner, 0, 0, 0);
+    drawMesh(signPantryMesh, _idMat, vp, texSignPantry, 0, 0, 0);
+    drawMesh(signWarnMesh, _idMat, vp, texSignWarn, 0, 0, 0);
+    drawMesh(signIcmMesh, _idMat, vp, texSignIcm, 0, 0, 0);
+    drawMesh(signOvenMesh, _idMat, vp, texSignOven, 0, 0, 0);
+
+    // 2) GSE Penjepit cradles (batched order to cut texture/buffer swaps)
     const showClamp = !!document.getElementById('chkClamp')?.checked;
     if (showClamp) {
       for (const pl of payloads) {
-        const cm = M4.trs(pl.homeX, 0.001, pl.homeZ, 0, 0, 0);
+        M4.trsInto(_tmpModel, pl.homeX, 0.001, pl.homeZ, 0, 0, 0);
         const held = pl.clamped && pl.state === 'ground';
-        if (pl.type === 'ball') drawMesh(held ? clampBallHeld : clampBallOpen, cm, vp, null, 0.16);
-        else if (pl.type === 'cube') drawMesh(held ? clampCubeHeld : clampCubeOpen, cm, vp, null, 0.16);
-        else drawMesh(held ? clampBagHeld : clampBagOpen, cm, vp, null, 0.16);
+        const cm = pl.type === 'ball' ? (held ? clampBallHeld : clampBallOpen) : pl.type === 'cube' ? (held ? clampCubeHeld : clampCubeOpen) : (held ? clampBagHeld : clampBagOpen);
+        drawMesh(cm, _tmpModel, vp, null, 0.14, 0, 0);
       }
     }
+    // 3) 1:1 Payloads with wobble
     for (const pl of payloads) {
       const ang = pl.wobble > 0 ? pl.wobble * Math.sin(pl.wobPhase) * 0.36 : 0;
-      const m = M4.trs(pl.x, pl.y, pl.z, ang * pl.wobDirZ, 0, -ang * pl.wobDirX);
-      if (pl.type === 'green') drawMesh(greenBagMesh, m, vp, null, 0.12);
-      else if (pl.type === 'red') drawMesh(redBagMesh, m, vp, null, 0.12);
-      else if (pl.type === 'ball') drawMesh(ballMesh, m, vp, null, 0.30);
-      else drawMesh(cubeMesh, m, vp, null, 0.12);
+      M4.trsInto(_tmpModel, pl.x, pl.y, pl.z, ang * pl.wobDirZ, 0, -ang * pl.wobDirX);
+      if (pl.type === 'green') drawMesh(greenBagMesh, _tmpModel, vp, null, 0.10, 0, 0);
+      else if (pl.type === 'red') drawMesh(redBagMesh, _tmpModel, vp, null, 0.10, 0, 0);
+      else if (pl.type === 'ball') drawMesh(ballMesh, _tmpModel, vp, null, 0.18, 0, 0);
+      else drawMesh(cubeMesh, _tmpModel, vp, null, 0.08, 0, 0);
     }
+
+    // 4) Carbon Quad-X + Physical Hex Ring + Spinning Props + Downwash Ring
     if (camMode !== 'fpv') {
-      drawMesh(shadowMesh, M4.trs(drone.x, 0.008, drone.z, 0, 0, 0, 1 + Math.min(0.6, drone.y * 0.14), 1, 1 + Math.min(0.6, drone.y * 0.14)), vp, null, 0);
-      const dm = M4.trs(drone.x, drone.y, drone.z, -drone.pitch, -drone.yaw, -drone.roll);
-      drawMesh(droneBodyMesh, dm, vp, null, 0.35);
-      // 6 live colored Electromagnet Coils!
+      gl.disable(gl.CULL_FACE);
+      gl.depthMask(false);
+      const sc = 1 + Math.min(0.65, drone.y * 0.14);
+      M4.trsInto(_tmpModel, drone.x, 0.005, drone.z, 0, 0, 0, sc, 1, sc);
+      drawMesh(shadowMesh, _tmpModel, vp, null, 0, 0, 0);
+      if (drone.armed && drone.y < 1.65 && gfxQuality !== 'low') {
+        const pulse = 0.85 + Math.sin(simClock * 18) * 0.25 + (1.65 - drone.y) * 0.55;
+        M4.trsInto(_tmpModel, drone.x, 0.006, drone.z, 0, 0, 0, pulse, 1, pulse);
+        drawMesh(dwRingMesh, _tmpModel, vp, null, 0, 0, 1);
+      }
+      gl.depthMask(true);
+      gl.enable(gl.CULL_FACE);
+
+      M4.trsInto(_tmpModel, drone.x, drone.y, drone.z, -drone.pitch, -drone.yaw, -drone.roll);
+      drawMesh(droneBodyMesh, _tmpModel, vp, null, 0.28, 0, 0);
       SLOTS.forEach((sl, i) => {
         const held = payloads.some(x => x.state === 'carried' && x.slot === i);
         const cm = held ? coilHeldMesh : (i === activeSlot ? coilActiveMesh : coilIdleMesh);
-        drawMesh(cm, M4.mul(dm, M4.trs(sl.lx, -0.04, sl.lz, 0, 0, 0)), vp, null, 0.4);
+        M4.trsInto(_tmpSub, sl.lx, -0.032, sl.lz, 0, 0, 0);
+        M4.mulInto(_tmpWorld, _tmpModel, _tmpSub);
+        drawMesh(cm, _tmpWorld, vp, null, 0.35, 0, 0);
       });
-      gl.depthMask(false);
-      [[0.24, 0.24], [0.24, -0.24], [-0.24, 0.24], [-0.24, -0.24]].forEach(([px, pz]) => drawMesh(propDiscMesh, M4.mul(dm, M4.trs(px, 0.065, pz, 0, 0, 0)), vp, null, 0.35));
-      gl.depthMask(true);
+      const avgMot = (drone.motors[0] + drone.motors[1] + drone.motors[2] + drone.motors[3]) * 0.25;
+      gl.disable(gl.CULL_FACE);
+      [[0.24, 0.24, 1], [0.24, -0.24, -1], [-0.24, 0.24, -1], [-0.24, -0.24, 1]].forEach(([px, pz, dir], idx) => {
+        M4.trsInto(_tmpSub, px, 0.060, pz, 0, propSpin * dir + idx * 0.7, 0);
+        M4.mulInto(_tmpWorld, _tmpModel, _tmpSub);
+        drawMesh(propBladeMesh, _tmpWorld, vp, null, 0.22, 0, 0);
+      });
+      if (avgMot > 0.18) {
+        gl.depthMask(false);
+        [[0.24, 0.24], [0.24, -0.24], [-0.24, 0.24], [-0.24, -0.24]].forEach(([px, pz]) => {
+          M4.trsInto(_tmpSub, px, 0.062, pz, 0, 0, 0);
+          M4.mulInto(_tmpWorld, _tmpModel, _tmpSub);
+          drawMesh(propDiscMesh, _tmpWorld, vp, null, 0.25, 0, 0);
+        });
+        gl.depthMask(true);
+      }
+      gl.enable(gl.CULL_FACE);
     }
-    if (document.getElementById('chkNet').checked) { gl.depthMask(false); drawMesh(netMesh, id, vp, texNet, 0); gl.depthMask(true); }
+    if (document.getElementById('chkNet').checked) {
+      gl.disable(gl.CULL_FACE);
+      gl.depthMask(false);
+      drawMesh(netMesh, _idMat, vp, texNet, 0, 0, 0);
+      gl.depthMask(true);
+      gl.enable(gl.CULL_FACE);
+    }
   }
 
   function projWorld(x, y, z) {
@@ -1545,7 +1931,7 @@
       const nextDropSlot = DROP_ORDER.find(si => payloads.some(pl => pl.state === 'carried' && pl.slot === si));
       if (nextDropSlot !== undefined && drone.y > 0.18) {
         const plDrop = payloads.find(pl => pl.state === 'carried' && pl.slot === nextDropSlot);
-        const hDrop = Math.max(0.02, plDrop.y - (plDrop.type === 'ball' ? 0.056 : 0.004));
+        const hDrop = Math.max(0.02, plDrop.y - (plDrop.type === 'ball' ? 0.049 : 0.004));
         const vy0 = drone.vy - 0.12;
         const tFall = (-vy0 + Math.sqrt(Math.max(0, vy0 * vy0 + 2 * G * hDrop))) / G;
         const xLand = plDrop.x + drone.vx * 0.94 * tFall;
@@ -1717,6 +2103,15 @@
   document.getElementById('btnMpConn').addEventListener('click', toggleMpConnect);
   document.getElementById('btnMpOrigin').addEventListener('click', mpAlignOrigin);
   document.getElementById('mpDir').addEventListener('change', () => { if (mp.ws) disconnectMp(); syncMpDirUI(); });
+  document.getElementById('selQuality').addEventListener('change', e => { gfxQuality = e.target.value; resize(); showAlert(`Kualitas grafis: ${gfxQuality.toUpperCase()}`, 'info', 1.0); });
+  document.getElementById('btnAudio').addEventListener('click', () => {
+    sfx.enabled = !sfx.enabled;
+    document.getElementById('btnAudio').textContent = sfx.enabled ? '🔊' : '🔇';
+    if (sfx.enabled) sfx.ensure();
+    else sfx.updateMotors();
+  });
+  window.addEventListener('pointerdown', () => sfx.ensure(), { once: true });
+  window.addEventListener('keydown', () => sfx.ensure(), { once: true });
   syncMpDirUI();
   window.addEventListener('resize', resize);
 
@@ -1740,6 +2135,8 @@
         acc += dt; while (acc >= FIXED_DT) { physicsStep(FIXED_DT); acc -= FIXED_DT; }
         if (mp.connected && mp.dir === 'tx') sendSimToMp(now);
       }
+      if (drone.armed) propSpin += dt * (12 + (drone.motors[0] + drone.motors[1] + drone.motors[2] + drone.motors[3]) * 18);
+      sfx.updateMotors();
       renderGL(); renderOSD();
     } catch (err) {
       console.error('Sim loop error:', err);
