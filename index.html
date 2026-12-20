@@ -71,7 +71,7 @@
     <div id="alertBar" class="pointer-events-none hidden absolute top-16 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-lg text-xs font-semibold shadow-xl border backdrop-blur-md"></div>
 
     <!-- Top-Left Mission + Takeoff Timer Card -->
-    <div class="pointer-events-none absolute top-16 left-2.5 z-10 bg-[#0f172a]/78 border border-white/15 rounded-xl px-3 py-2 backdrop-blur-md space-y-1 shadow-lg">
+    <div class="pointer-events-none absolute top-16 left-2.5 z-10 bg-slate-900/85 border border-white/15 rounded-xl px-3 py-2 backdrop-blur-md space-y-1 shadow-lg">
       <div class="flex items-baseline gap-2.5">
         <span id="timerText" class="mono text-xl font-bold tracking-tight text-white leading-none">00:00.0</span>
         <span id="timerSub" class="mono text-[11px] text-slate-300">SIAP · /15:00</span>
@@ -90,7 +90,7 @@
     </div>
 
     <!-- Top-Right Minimap -->
-    <div class="pointer-events-none absolute top-16 right-2.5 z-10 bg-[#0f172a]/78 border border-white/15 rounded-xl p-1.5 backdrop-blur-md hidden sm:block shadow-lg">
+    <div class="pointer-events-none absolute top-16 right-2.5 z-10 bg-slate-900/85 border border-white/15 rounded-xl p-1.5 backdrop-blur-md hidden sm:block shadow-lg">
       <canvas id="miniCanvas" width="132" height="132" class="block rounded-lg"></canvas>
     </div>
 
@@ -109,12 +109,12 @@
     <!-- Bottom-Right 6-Electromagnet Hex Ring Widget + Actions -->
     <div class="absolute bottom-2.5 right-2.5 z-20 flex flex-col items-end gap-1.5">
       <!-- Live Magnet Alignment Status Pill -->
-      <div id="magAlignPill" class="pointer-events-none mono text-[11px] px-2.5 py-1 rounded-lg bg-[#0f172a]/85 border border-white/15 backdrop-blur-md text-slate-300 shadow">
+      <div id="magAlignPill" class="pointer-events-none mono text-[11px] px-2.5 py-1 rounded-lg bg-slate-900/85 border border-white/15 backdrop-blur-md text-slate-200 shadow">
         EM#<strong id="activeSlotNum">1</strong> · Cari payload di Pickup Zone
       </div>
       <div class="flex items-end gap-2">
         <!-- Mini 6-Magnet Hex Diagram -->
-        <div class="pointer-events-none bg-[#0f172a]/82 border border-white/15 rounded-xl p-1.5 backdrop-blur-md shadow-lg">
+        <div class="pointer-events-none bg-slate-900/85 border border-white/15 rounded-xl p-1.5 backdrop-blur-md shadow-lg">
           <svg id="hexSvg" viewBox="0 0 88 88" width="76" height="76" class="block"></svg>
         </div>
         <!-- Action Buttons -->
@@ -484,14 +484,15 @@
     return makeTex(c, false);
   }
   function createSignTex(label, sub, col = '#1d4ed8') {
-    const c = document.createElement('canvas'); c.width = 512; c.height = 160; const g = c.getContext('2d');
-    g.fillStyle = '#f8fafc'; g.fillRect(0, 0, 512, 160);
-    g.fillStyle = col; g.fillRect(0, 0, 512, 22); g.fillRect(0, 146, 512, 14);
-    g.strokeStyle = '#94a3b8'; g.lineWidth = 6; g.strokeRect(3, 3, 506, 154);
-    g.fillStyle = '#0f172a'; g.font = 'bold 52px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(label, 256, 74);
-    g.fillStyle = '#475569'; g.font = 'bold 24px sans-serif';
-    g.fillText(sub, 256, 122);
+    // Must be Power-of-Two (512x128) for WebGL1 mipmapping — fixes solid black sign bug!
+    const c = document.createElement('canvas'); c.width = 512; c.height = 128; const g = c.getContext('2d');
+    g.fillStyle = '#f8fafc'; g.fillRect(0, 0, 512, 128);
+    g.fillStyle = col; g.fillRect(0, 0, 512, 18); g.fillRect(0, 114, 512, 14);
+    g.strokeStyle = '#94a3b8'; g.lineWidth = 6; g.strokeRect(3, 3, 506, 122);
+    g.fillStyle = '#0f172a'; g.font = 'bold 42px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(label, 256, 56);
+    g.fillStyle = '#475569'; g.font = 'bold 20px sans-serif';
+    g.fillText(sub, 256, 94);
     return makeTex(c, false);
   }
   const texDetail = createDetailTex(), texFloor = createFloorTex(), texWall = createWallTex(), texNet = createNetTex();
@@ -598,43 +599,32 @@
   const floorMesh = (() => { const m = new MB(); m.quad([-10, 0, -10], [10, 0, -10], [10, 0, 10], [-10, 0, 10], [0, 1, 0], [1, 1, 1, 1]); return m.build(); })();
   const wallMesh = (() => { const m = new MB(); WALLS.forEach(w => m.box(w.x, w.h / 2, w.z, w.w, w.h, w.d, [1, 1, 1, 1], [Math.max(1, w.w / 2.2), 1])); return m.build(); })();
 
-  // Single batched mesh for outer hall concrete, outer hall walls, ceiling truss, perimeter truss poles, Pilot Booth, Referee Table & Barriers!
+  // Single batched mesh for open-top exhibition concrete floor, perimeter truss poles, Pilot Booth, Referee Table & Barriers!
+  // (No roof / no ceiling truss / no tall outer walls so Orbit & Top views are 100% clear!)
   const hallStaticMesh = (() => {
     const m = new MB();
-    const concrete = [0.74, 0.77, 0.80, 1], hallWall = [0.85, 0.87, 0.90, 1], hallWainscot = [0.52, 0.56, 0.62, 1];
+    const concrete = [0.76, 0.79, 0.83, 1];
     const alu = [0.68, 0.72, 0.77, 1], steelDark = [0.24, 0.28, 0.34, 1], boothWall = [0.88, 0.91, 0.95, 1];
     const blue = [0.11, 0.30, 0.62, 1], orange = [0.92, 0.45, 0.10, 1], wood = [0.66, 0.53, 0.38, 1];
 
     // Wide concrete exhibition hall floor
-    m.box(0, -0.06, 0, 60, 0.1, 60, concrete);
-    // Outer hall walls (±25m, 9.6m tall)
-    m.box(0, 4.8, -24.5, 50, 9.6, 0.4, hallWall);
-    m.box(0, 4.8, 24.5, 50, 9.6, 0.4, hallWall);
-    m.box(-24.5, 4.8, 0, 0.4, 9.6, 50, hallWall);
-    m.box(24.5, 4.8, 0, 0.4, 9.6, 50, hallWall);
-    // Lower acoustic wainscoting band around hall
-    m.box(0, 1.3, -24.25, 49, 2.6, 0.08, hallWainscot);
-    m.box(0, 1.3, 24.25, 49, 2.6, 0.08, hallWainscot);
-    m.box(-24.25, 1.3, 0, 0.08, 2.6, 49, hallWainscot);
-    m.box(24.25, 1.3, 0, 0.08, 2.6, 49, hallWainscot);
-    // Ceiling deck
-    m.box(0, 9.6, 0, 50, 0.2, 50, [0.46, 0.50, 0.55, 1]);
-    // Overhead exposed steel roof truss grid (real Annexe Hall look!)
-    for (let z = -18; z <= 18; z += 9) m.box(0, 8.75, z, 49, 0.42, 0.28, steelDark);
-    for (let x = -18; x <= 18; x += 9) m.box(x, 9.05, 0, 0.26, 0.28, 49, [0.36, 0.40, 0.46, 1]);
+    m.box(0, -0.06, 0, 56, 0.1, 56, concrete);
 
     // 20x20m Playfield perimeter aluminum truss uprights + top rails
     [[-10, -10], [10, -10], [10, 10], [-10, 10], [0, -10], [0, 10], [-10, 0], [10, 0]].forEach(([x, z]) => {
       m.box(x, NET_H / 2, z, 0.22, NET_H, 0.22, alu);
       m.box(x, 0.10, z, 0.44, 0.20, 0.44, steelDark); // base flange
     });
-    m.box(0, NET_H, -10, 20.4, 0.16, 0.16, alu);
-    m.box(0, NET_H, 10, 20.4, 0.16, 0.16, alu);
-    m.box(-10, NET_H, 0, 0.16, 0.16, 20.4, alu);
-    m.box(10, NET_H, 0, 0.16, 0.16, 20.4, alu);
+    m.box(0, NET_H, -10, 20.4, 0.14, 0.14, alu);
+    m.box(0, NET_H, 10, 20.4, 0.14, 0.14, alu);
+    m.box(-10, NET_H, 0, 0.14, 0.14, 20.4, alu);
+    m.box(10, NET_H, 0, 0.14, 0.14, 20.4, alu);
 
     // Wall top aluminum cap rails (clean crisp silhouette!)
     WALLS.forEach(w => m.box(w.x, w.h + 0.03, w.z, w.w + 0.06, 0.07, w.d + 0.06, alu));
+
+    // Low standalone banner backing board north of the arena (doesn't block Orbit/Top!)
+    m.box(0, 1.55, -13.2, 12.4, 3.1, 0.18, steelDark);
 
     // Pilot Booth (No LOS behind Pantry red line, §3.3.3 #3a)
     m.box(-2.0, 1.15, 13.0, 3.2, 2.3, 0.14, boothWall);  // back wall
@@ -662,29 +652,20 @@
     return m.build();
   })();
 
-  // Unlit bright high-bay LED ceiling light strips (real Singapore Annexe Hall lighting!)
-  const hallLightsMesh = (() => {
-    const m = new MB();
-    for (let z = -15; z <= 15; z += 10) for (let x = -15; x <= 15; x += 7.5) {
-      m.box(x, 8.50, z, 2.6, 0.08, 0.85, [0.99, 0.99, 0.96, 1]);
-    }
-    return m.build();
-  })();
-
-  // Authentic wall signs & SAFMC 2027 Banner (quads slightly off wall face)
-  const bannerMesh = (() => { const m = new MB(); m.quad([-9.5, 4.4, -24.18], [9.5, 4.4, -24.18], [9.5, 8.1, -24.18], [-9.5, 8.1, -24.18], [0, 0, 1], [1, 1, 1, 1], [[0, 1], [1, 1], [1, 0], [0, 0]]); return m.build(); })();
-  const signPantryMesh = (() => { const m = new MB(); m.quad([-2.5, 1.55, 5.02], [1.1, 1.55, 5.02], [1.1, 2.65, 5.02], [-2.5, 2.65, 5.02], [0, 0, 1], [1, 1, 1, 1], [[0, 1], [1, 1], [1, 0], [0, 0]]); return m.build(); })();
-  const signWarnMesh = (() => { const m = new MB(); m.quad([-0.6, 1.6, -4.86], [2.8, 1.6, -4.86], [2.8, 2.65, -4.86], [-0.6, 2.65, -4.86], [0, 0, 1], [1, 1, 1, 1], [[0, 1], [1, 1], [1, 0], [0, 0]]); return m.build(); })();
-  const signIcmMesh = (() => { const m = new MB(); m.quad([-4.14, 1.55, -8.3], [-4.14, 1.55, -4.9], [-4.14, 2.60, -4.9], [-4.14, 2.60, -8.3], [-1, 0, 0], [1, 1, 1, 1], [[0, 1], [1, 1], [1, 0], [0, 0]]); return m.build(); })();
-  const signOvenMesh = (() => { const m = new MB(); m.quad([3.94, 1.55, 3.2], [3.94, 1.55, -0.2], [3.94, 2.60, -0.2], [3.94, 2.60, 3.2], [1, 0, 0], [1, 1, 1, 1], [[0, 1], [1, 1], [1, 0], [0, 0]]); return m.build(); })();
+  // Authentic wall signs & low SAFMC 2027 Banner (quads slightly off wall face)
+  const bannerMesh = (() => { const m = new MB(); m.quad([-6.0, 0.15, -13.09], [6.0, 0.15, -13.09], [6.0, 2.95, -13.09], [-6.0, 2.95, -13.09], [0, 0, 1], [1, 1, 1, 1], [[0, 1], [1, 1], [1, 0], [0, 0]]); return m.build(); })();
+  const signPantryMesh = (() => { const m = new MB(); m.quad([-2.5, 1.55, 5.02], [1.1, 1.55, 5.02], [1.1, 2.50, 5.02], [-2.5, 2.50, 5.02], [0, 0, 1], [1, 1, 1, 1], [[0, 1], [1, 1], [1, 0], [0, 0]]); return m.build(); })();
+  const signWarnMesh = (() => { const m = new MB(); m.quad([-0.6, 1.6, -4.86], [2.8, 1.6, -4.86], [2.8, 2.50, -4.86], [-0.6, 2.50, -4.86], [0, 0, 1], [1, 1, 1, 1], [[0, 1], [1, 1], [1, 0], [0, 0]]); return m.build(); })();
+  const signIcmMesh = (() => { const m = new MB(); m.quad([-4.14, 1.55, -8.3], [-4.14, 1.55, -4.9], [-4.14, 2.45, -4.9], [-4.14, 2.45, -8.3], [-1, 0, 0], [1, 1, 1, 1], [[0, 1], [1, 1], [1, 0], [0, 0]]); return m.build(); })();
+  const signOvenMesh = (() => { const m = new MB(); m.quad([3.94, 1.55, 3.2], [3.94, 1.55, -0.2], [3.94, 2.45, -0.2], [3.94, 2.45, 3.2], [1, 0, 0], [1, 1, 1, 1], [[0, 1], [1, 1], [1, 0], [0, 0]]); return m.build(); })();
 
   const netMesh = (() => {
     const m = new MB();
-    m.quad([-10, 0, -10], [10, 0, -10], [10, NET_H, -10], [-10, NET_H, -10], [0, 0, 1], [1, 1, 1, 0.55], [[0, 0], [16, 0], [16, 3.5], [0, 3.5]]);
-    m.quad([10, 0, 10], [-10, 0, 10], [-10, NET_H, 10], [10, NET_H, 10], [0, 0, -1], [1, 1, 1, 0.55], [[0, 0], [16, 0], [16, 3.5], [0, 3.5]]);
-    m.quad([-10, 0, 10], [-10, 0, -10], [-10, NET_H, -10], [-10, NET_H, 10], [1, 0, 0], [1, 1, 1, 0.55], [[0, 0], [16, 0], [16, 3.5], [0, 3.5]]);
-    m.quad([10, 0, -10], [10, 0, 10], [10, NET_H, 10], [10, NET_H, -10], [-1, 0, 0], [1, 1, 1, 0.55], [[0, 0], [16, 0], [16, 3.5], [0, 3.5]]);
-    m.quad([-10, NET_H, -10], [10, NET_H, -10], [10, NET_H, 10], [-10, NET_H, 10], [0, -1, 0], [1, 1, 1, 0.34], [[0, 0], [16, 0], [16, 16], [0, 16]]);
+    m.quad([-10, 0, -10], [10, 0, -10], [10, NET_H, -10], [-10, NET_H, -10], [0, 0, 1], [1, 1, 1, 0.36], [[0, 0], [16, 0], [16, 3.5], [0, 3.5]]);
+    m.quad([10, 0, 10], [-10, 0, 10], [-10, NET_H, 10], [10, NET_H, 10], [0, 0, -1], [1, 1, 1, 0.36], [[0, 0], [16, 0], [16, 3.5], [0, 3.5]]);
+    m.quad([-10, 0, 10], [-10, 0, -10], [-10, NET_H, -10], [-10, NET_H, 10], [1, 0, 0], [1, 1, 1, 0.36], [[0, 0], [16, 0], [16, 3.5], [0, 3.5]]);
+    m.quad([10, 0, -10], [10, 0, 10], [10, NET_H, 10], [10, NET_H, -10], [-1, 0, 0], [1, 1, 1, 0.36], [[0, 0], [16, 0], [16, 3.5], [0, 3.5]]);
+    m.quad([-10, NET_H, -10], [10, NET_H, -10], [10, NET_H, 10], [-10, NET_H, 10], [0, -1, 0], [1, 1, 1, 0.16], [[0, 0], [16, 0], [16, 16], [0, 16]]);
     return m.build();
   })();
 
@@ -1774,9 +1755,8 @@
     gl.uniform3fv(loc.uCam, eye); gl.uniform3fv(loc.uLightDir, [0.35, 0.90, 0.25]); gl.uniform3fv(loc.uFogCol, [0.80, 0.84, 0.89]);
     const useDet = gfxQuality === 'low' ? 0 : 1;
 
-    // 1) Batched Annexe Hall + LED ceiling lights + Octanorm walls + signs
+    // 1) Open-top SAFMC Arena + Octanorm walls + crisp POT signs (zero roof obstruction!)
     drawMesh(hallStaticMesh, _idMat, vp, null, 0.06, 0, 0);
-    drawMesh(hallLightsMesh, _idMat, vp, null, 0, 0, 1);
     drawMesh(floorMesh, _idMat, vp, texFloor, 0.05, useDet, 0);
     drawMesh(wallMesh, _idMat, vp, texWall, 0.08, 0, 0);
     drawMesh(bannerMesh, _idMat, vp, texBanner, 0, 0, 0);
