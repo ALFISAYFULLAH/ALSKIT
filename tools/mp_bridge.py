@@ -56,6 +56,33 @@ def _clamp_u16(val: float, lo: int = 1000, hi: int = 2000) -> int:
     return max(lo, min(hi, int(round(val))))
 
 
+class _UdpOutSink:
+    """Tiny MAVLink file-like sink sending datagrams from an ephemeral local port."""
+    def __init__(self, host: str, port: int):
+        import socket
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.addr = (host, port)
+
+    def write(self, data: bytes) -> int:
+        return self.sock.sendto(data, self.addr)
+
+    def close(self):
+        self.sock.close()
+
+
+def _create_mav_sender(conn_str: str, mavutil):
+    # Work around pymavlink udpout binding local port 14550 (conflicts with Mission Planner UDP listener!)
+    if conn_str.startswith("udpout:"):
+        hp = conn_str[len("udpout:"):].split(":")
+        host = hp[0] or "127.0.0.1"
+        port = int(hp[1]) if len(hp) > 1 else 14550
+        from pymavlink.dialects.v20 import ardupilotmega as mavlink2
+        sink = _UdpOutSink(host, port)
+        return mavlink2.MAVLink(sink, srcSystem=1, srcComponent=1), sink
+    mav = mavutil.mavlink_connection(conn_str, source_system=1, source_component=1)
+    return mav.mav, None
+
+
 def mav_sender(conn_str: str, base_lat: float, base_lon: float, base_alt: float, stop_event: threading.Event):
     """Send live Web Sim state as ArduCopter MAVLink packets into Mission Planner."""
     try:
@@ -69,11 +96,7 @@ def mav_sender(conn_str: str, base_lat: float, base_lon: float, base_alt: float,
     print(f"[MAV-TX] Titik Launchpad peta: lat={base_lat:.6f}, lon={base_lon:.6f}")
     print("[MAV-TX] Di Mission Planner: pilih 'UDP' (bukan UDPCI) -> klik CONNECT -> port 14550 -> OK")
 
-    mav = mavutil.mavlink_connection(
-        conn_str,
-        source_system=1,
-        source_component=1,
-    )
+    mav_out, sink = _create_mav_sender(conn_str, mavutil)
     t0 = time.monotonic()
     last_hb = 0.0
     last_slow = 0.0
@@ -90,7 +113,7 @@ def mav_sender(conn_str: str, base_lat: float, base_lon: float, base_alt: float,
             # Send idle DISARMED heartbeat so Mission Planner can still connect cleanly
             if now - last_hb >= 1.0:
                 last_hb = now
-                mav.mav.heartbeat_send(
+                mav_out.heartbeat_send(
                     mavutil.mavlink.MAV_TYPE_QUADROTOR,
                     mavutil.mavlink.MAV_AUTOPILOT_ARDUPILOTMEGA,
                     mavutil.mavlink.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED,
@@ -127,7 +150,7 @@ def mav_sender(conn_str: str, base_lat: float, base_lon: float, base_alt: float,
             base_mode = mavutil.mavlink.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED
             if armed:
                 base_mode |= mavutil.mavlink.MAV_MODE_FLAG_SAFETY_ARMED
-            mav.mav.heartbeat_send(
+            mav_out.heartbeat_send(
                 mavutil.mavlink.MAV_TYPE_QUADROTOR,
                 mavutil.mavlink.MAV_AUTOPILOT_ARDUPILOTMEGA,
                 base_mode,
@@ -161,17 +184,17 @@ def mav_sender(conn_str: str, base_lat: float, base_lon: float, base_alt: float,
         # 20 Hz fast attitude / position / HUD / rangefinder
         if now - last_fast >= 0.05:
             last_fast = now
-            mav.mav.attitude_send(boot_ms, roll, pitch, yaw, p_rate, q_rate, r_rate)
-            mav.mav.local_position_ned_send(boot_ms, n, e, d, vn, ve, vd)
-            mav.mav.global_position_int_send(
+            mav_out.attitude_send(boot_ms, roll, pitch, yaw, p_rate, q_rate, r_rate)
+            mav_out.local_position_ned_send(boot_ms, n, e, d, vn, ve, vd)
+            mav_out.global_position_int_send(
                 boot_ms, lat_i, lon_i, abs_alt_mm, rel_alt_mm,
                 int(round(vn * 100)), int(round(ve * 100)), int(round(vd * 100)), hdg_cdeg,
             )
             gspd = math.hypot(vn, ve)
             thr_pct = max(0, min(100, int(round(float(snap.get("thrPct", 0))))))
-            mav.mav.vfr_hud_send(gspd, gspd, hdg_deg, thr_pct, base_alt + alt, -vd)
+            mav_out.vfr_hud_send(gspd, gspd, hdg_deg, thr_pct, base_alt + alt, -vd)
             rng_cm = max(1, min(1200, int(round(alt * 100.0))))
-            mav.mav.distance_sensor_send(
+            mav_out.distance_sensor_send(
                 boot_ms, 2, 1200, rng_cm,
                 mavutil.mavlink.MAV_DISTANCE_SENSOR_LASER, 0,
                 mavutil.mavlink.MAV_SENSOR_ROTATION_PITCH_270, 0,
@@ -182,7 +205,7 @@ def mav_sender(conn_str: str, base_lat: float, base_lon: float, base_alt: float,
             ch3 = _clamp_u16(1000 + max(0.0, min(1.0, float(sticks[2]))) * 1000)
             ch4 = _clamp_u16(1500 + float(sticks[3]) * 500)
             ch7 = 1100 if alt_preset == "manual" else (1500 if alt_preset == "1.00" else 1900)
-            mav.mav.rc_channels_send(
+            mav_out.rc_channels_send(
                 boot_ms, 8, ch1, ch2, ch3, ch4, 1500, 1500, ch7, 1500,
                 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255,
             )
@@ -194,15 +217,17 @@ def mav_sender(conn_str: str, base_lat: float, base_lon: float, base_alt: float,
             cur_ca = max(0, int(round(float(snap.get("currentA", 0.0)) * 100.0)))
             mah = float(snap.get("mah", 0.0))
             rem_pct = max(0, min(100, int(round(100.0 - (mah / 1500.0) * 100.0))))
-            mav.mav.sys_status_send(
+            mav_out.sys_status_send(
                 0x3F, 0x3F, 0x3F, 200, bat_mv, cur_ca, rem_pct, 0, 0, 0, 0, 0, 0,
             )
-            mav.mav.gps_raw_int_send(
+            mav_out.gps_raw_int_send(
                 time_us, 3, lat_i, lon_i, abs_alt_mm, 100, 100,
                 int(round(math.hypot(vn, ve) * 100)), hdg_cdeg, 12,
             )
 
         time.sleep(0.01)
+    if sink is not None:
+        sink.close()
 
 
 def mav_reader(conn_str: str, stop_event: threading.Event):
