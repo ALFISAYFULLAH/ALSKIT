@@ -162,22 +162,26 @@
         <label class="flex items-center justify-between"><span class="text-slate-300">Batas lepas jepit (m/s)</span><input id="pClampBreak" type="number" min="0.15" max="1.5" step="0.05" value="0.45" class="w-16 px-1.5 py-0.5 rounded border border-white/15 bg-black/30 mono text-right" /></label>
       </div>
 
-      <!-- Mission Planner Live Telemetry Mirror -->
+      <!-- Mission Planner Live Link (Web -> MP or MP -> Web) -->
       <div class="space-y-1.5 pt-2 border-t border-white/15">
         <div class="flex items-center justify-between">
           <span class="font-semibold text-emerald-300">Mission Planner Link</span>
           <span id="mpStatus" class="mono text-[10px] text-slate-400">OFFLINE</span>
         </div>
+        <select id="mpDir" class="w-full px-1.5 py-1 rounded border border-white/15 bg-black/40 text-[11px]">
+          <option value="tx" selected>Web → MP (Drone Web masuk MP)</option>
+          <option value="rx">MP → Web (Mirror dari MP)</option>
+        </select>
         <div class="flex gap-1">
           <input id="mpUrl" type="text" value="ws://localhost:8765" class="flex-1 min-w-0 px-1.5 py-1 rounded border border-white/15 bg-black/30 mono text-[11px]" />
           <button id="btnMpConn" class="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-semibold shrink-0">Connect</button>
         </div>
-        <div class="flex items-center justify-between gap-1 text-[11px]">
+        <div id="mpRxOpts" class="hidden flex items-center justify-between gap-1 text-[11px]">
           <label class="inline-flex items-center gap-1 text-slate-300 cursor-pointer"><input id="chkMpRng" type="checkbox" checked class="accent-emerald-400" />Rangefinder</label>
           <label class="inline-flex items-center gap-1 text-slate-300 cursor-pointer"><input id="chkMpYaw" type="checkbox" checked class="accent-emerald-400" />Yaw</label>
           <button id="btnMpOrigin" class="px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 text-slate-200" title="Sejajarkan posisi MP saat ini ke Launchpad H">Set Origin=H</button>
         </div>
-        <p class="text-[10px] text-slate-400 leading-snug">Mode baca-saja (aman). Jalankan <code>python tools/mp_bridge.py</code> lalu forward MAVLink dari Mission Planner (<code>Ctrl+F</code> → MAVLink).</p>
+        <p id="mpHint" class="text-[10px] text-slate-400 leading-snug">Jalankan <code>py tools\mp_bridge.py</code> lalu di Mission Planner pilih <strong>UDP</strong> (bukan UDPCI) → <strong>CONNECT</strong> (port <code>14550</code>).</p>
       </div>
 
       <div class="pt-2 border-t border-white/15 text-[11px] text-slate-400 leading-relaxed">
@@ -519,13 +523,24 @@
   let shakeTimer = 0, shakeAmp = 0, bumpAlertCd = 0;
   const bumpRings = []; // { x, y, z, age, dur, hard }
 
-  // --- Mission Planner MAVLink WebSocket Bridge (Read-only Live Mirror) ---
+  // --- Mission Planner MAVLink WebSocket Bridge (TX: Web->MP or RX: MP->Web) ---
   const mp = {
-    ws: null, connected: false, lastMsgMs: 0,
+    ws: null, connected: false, dir: 'tx', lastMsgMs: 0, lastTxMs: 0,
     n: 0, e: 0, d: 0, roll: 0, pitch: 0, yaw: 0,
     vn: 0, ve: 0, vd: 0, altRng: null, armed: false, mode: '', batV: 16.8, currentA: 0,
     originSet: false, originN: 0, originE: 0, originD: 0, hasPos: false, lastArmed: null
   };
+  function syncMpDirUI() {
+    const dir = document.getElementById('mpDir')?.value || 'tx';
+    const rxOpts = document.getElementById('mpRxOpts');
+    const hint = document.getElementById('mpHint');
+    if (rxOpts) rxOpts.classList.toggle('hidden', dir !== 'rx');
+    if (hint) {
+      hint.innerHTML = dir === 'tx'
+        ? 'Jalankan <code>py tools\\mp_bridge.py</code> lalu di Mission Planner pilih <strong>UDP</strong> (bukan UDPCI) → <strong>CONNECT</strong> (port <code>14550</code>).'
+        : 'Jalankan <code>py tools\\mp_bridge.py --rx</code> lalu di Mission Planner tekan <code>Ctrl+F</code> → MAVLink → UDP <code>127.0.0.1:14550</code>.';
+    }
+  }
   function setMpUI(state, text) {
     const st = document.getElementById('mpStatus');
     const bg = document.getElementById('mpBadge');
@@ -538,7 +553,7 @@
       if (state === 'off') bg.classList.add('hidden');
       else {
         bg.classList.remove('hidden');
-        bg.textContent = state === 'live' ? `MP: ${mp.mode || 'LIVE'}` : 'MP: WAIT';
+        bg.textContent = state === 'live' ? (mp.dir === 'tx' ? 'MP: TX LIVE' : `MP: ${mp.mode || 'LIVE'}`) : 'MP: WAIT';
         bg.className = 'px-2 py-0.5 rounded-full text-[11px] font-semibold border ' + (state === 'live' ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-300' : 'border-amber-400/50 bg-amber-500/20 text-amber-200');
       }
     }
@@ -547,6 +562,39 @@
       btn.className = 'px-2 py-1 rounded text-white font-semibold shrink-0 ' + (state === 'off' ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-red-600 hover:bg-red-500');
     }
   }
+  function sendSimToMp(now) {
+    if (!mp.connected || mp.dir !== 'tx' || !mp.ws || mp.ws.readyState !== 1) return;
+    if (now - mp.lastTxMs < 50) return; // 20 Hz
+    mp.lastTxMs = now;
+    const alt = Math.max(0, drone.y - 0.08);
+    const thrAvg = (drone.motors[0] + drone.motors[1] + drone.motors[2] + drone.motors[3]) * 25;
+    const altHold = !!document.getElementById('chkAltHold')?.checked;
+    try {
+      mp.ws.send(JSON.stringify({
+        type: 'sim_telem',
+        n: 7.5 - drone.z,
+        e: drone.x - 7.5,
+        d: -alt,
+        vn: -drone.vz,
+        ve: drone.vx,
+        vd: -drone.vy,
+        alt,
+        roll: drone.roll,
+        pitch: -drone.pitch, // MAVLink negative pitch = nose down (forward)
+        yaw: drone.yaw,
+        p: drone.p, q: -drone.q, r: drone.r,
+        thrPct: Math.round(thrAvg),
+        batV: drone.batV,
+        currentA: drone.currentA,
+        mah: drone.mah,
+        armed: drone.armed,
+        mode: drone.mode,
+        altHold,
+        altPreset: drone.altPreset,
+        sticks: [stickCmd.roll, stickCmd.pitch, altHold ? Math.max(0, Math.min(1, stickCmd.thr * 0.5 + 0.5)) : stickCmd.thr, stickCmd.yaw]
+      }));
+    } catch {}
+  }
   function mpAlignOrigin() {
     mp.originN = mp.n; mp.originE = mp.e; mp.originD = mp.d;
     mp.originSet = true;
@@ -554,21 +602,32 @@
   }
   function disconnectMp() {
     if (mp.ws) { try { mp.ws.close(); } catch {} mp.ws = null; }
-    mp.connected = false; mp.lastMsgMs = 0; mp.originSet = false; mp.hasPos = false; mp.lastArmed = null;
+    mp.connected = false; mp.lastMsgMs = 0; mp.lastTxMs = 0; mp.originSet = false; mp.hasPos = false; mp.lastArmed = null;
     setMpUI('off', 'OFFLINE');
   }
   function toggleMpConnect() {
-    if (mp.ws) { disconnectMp(); showAlert('Mission Planner terputus — kembali ke mode Sim.', 'info', 1.3); return; }
+    if (mp.ws) { disconnectMp(); showAlert('Mission Planner terputus.', 'info', 1.2); return; }
+    mp.dir = document.getElementById('mpDir')?.value || 'tx';
     const url = (document.getElementById('mpUrl')?.value || 'ws://localhost:8765').trim();
     setMpUI('wait', 'CONNECTING');
     let ws;
     try { ws = new WebSocket(url); } catch (e) { setMpUI('off', 'URL ERROR'); return showAlert('URL WebSocket tidak valid!', 'error', 2); }
     mp.ws = ws; mp.originSet = false; mp.hasPos = false; mp.lastArmed = null;
-    ws.onopen = () => { mp.connected = true; setMpUI('wait', 'WAITING MAV'); showAlert('Bridge konek! Menunggu data MAVLink...', 'info', 1.8); };
+    ws.onopen = () => {
+      mp.connected = true;
+      if (mp.dir === 'tx') {
+        setMpUI('live', 'TX LIVE');
+        showAlert('Web → Mission Planner AKTIF! Terbangkan drone di sim, cek Mission Planner.', 'success', 2.4);
+      } else {
+        setMpUI('wait', 'WAITING MAV');
+        showAlert('Bridge konek! Menunggu data MAVLink...', 'info', 1.8);
+      }
+    };
     ws.onmessage = (ev) => {
+      if (mp.dir !== 'rx') return;
       try {
         const d = JSON.parse(ev.data);
-        if (d.type === 'status') { setMpUI('wait', d.msg || 'WAIT'); return; }
+        if (d.type === 'status' || d.type === 'ack') { setMpUI('wait', d.msg || 'WAIT'); return; }
         mp.lastMsgMs = performance.now();
         if (typeof d.roll === 'number') mp.roll = d.roll;
         if (typeof d.pitch === 'number') mp.pitch = d.pitch;
@@ -586,7 +645,7 @@
         if (!mp.originSet && mp.hasPos) { mp.originN = mp.n; mp.originE = mp.e; mp.originD = mp.d; mp.originSet = true; }
       } catch {}
     };
-    ws.onerror = () => showAlert('Gagal konek bridge — pastikan tools/mp_bridge.py jalan!', 'error', 2.6);
+    ws.onerror = () => showAlert('Gagal konek bridge — pastikan py tools\\mp_bridge.py jalan!', 'error', 2.6);
     ws.onclose = () => { if (mp.ws === ws) { disconnectMp(); } };
   }
   function applyMpState(dt) {
@@ -1657,9 +1716,11 @@
   document.getElementById('btnCloseModal').addEventListener('click', () => document.getElementById('rcModal').classList.add('hidden'));
   document.getElementById('btnMpConn').addEventListener('click', toggleMpConnect);
   document.getElementById('btnMpOrigin').addEventListener('click', mpAlignOrigin);
+  document.getElementById('mpDir').addEventListener('change', () => { if (mp.ws) disconnectMp(); syncMpDirUI(); });
+  syncMpDirUI();
   window.addEventListener('resize', resize);
 
-  // Main Loop (240 Hz Physics or live Mission Planner mirror)
+  // Main Loop (240 Hz Physics; sends to Mission Planner in TX mode or mirrors MP in RX mode)
   let lastT = performance.now(), acc = 0; const FIXED_DT = 1 / 240;
   function loop(now) {
     requestAnimationFrame(loop);
@@ -1669,14 +1730,15 @@
       if (shakeTimer > 0) { shakeTimer = Math.max(0, shakeTimer - dt); if (shakeTimer === 0) shakeAmp = 0; }
       if (bumpAlertCd > 0) bumpAlertCd = Math.max(0, bumpAlertCd - dt);
       for (let i = bumpRings.length - 1; i >= 0; i--) { bumpRings[i].age += dt; if (bumpRings[i].age >= bumpRings[i].dur) bumpRings.splice(i, 1); }
-      const mpLive = mp.connected && mp.lastMsgMs > 0 && (now - mp.lastMsgMs) < 1500;
-      if (mpLive) {
+      const mpRxLive = mp.connected && mp.dir === 'rx' && mp.lastMsgMs > 0 && (now - mp.lastMsgMs) < 1500;
+      if (mpRxLive) {
         applyMpState(dt);
         acc = 0;
       } else {
-        if (mp.connected) setMpUI('wait', 'NO MAV');
+        if (mp.connected && mp.dir === 'rx') setMpUI('wait', 'NO MAV');
         pollInput();
         acc += dt; while (acc >= FIXED_DT) { physicsStep(FIXED_DT); acc -= FIXED_DT; }
+        if (mp.connected && mp.dir === 'tx') sendSimToMp(now);
       }
       renderGL(); renderOSD();
     } catch (err) {

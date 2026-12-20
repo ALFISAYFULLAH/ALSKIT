@@ -25,20 +25,23 @@ Simulator terbang 3D berbasis WebGL murni (tanpa build step, siap deploy langsun
 
 Remote RC USB (EdgeTX/OpenTX/Xbox) bisa langsung dikalibrasi lewat tombol **`RC`** di pojok kanan atas (konfigurasi tersimpan di `localStorage` browser).
 
-## Koneksi ke Mission Planner (Read-Only Telemetry Mirror)
+## Koneksi ke Mission Planner (2 Arah: Web → MP atau MP → Web)
 1. Install dependensi Python (sekali saja):
    ```powershell
-   pip install pymavlink websockets
+   py -m pip install pymavlink websockets
    ```
-2. Jalankan bridge lokal di folder repo ini:
+2. **Default — Drone Web Sim masuk ke Mission Planner (`--tx`):**
    ```powershell
-   # Mode live dari Mission Planner (Ctrl+F -> MAVLink -> forward UDP 127.0.0.1:14550)
-   python tools/mp_bridge.py
-
-   # Atau tes langsung tanpa membuka Mission Planner
-   python tools/mp_bridge.py --demo
+   py tools\mp_bridge.py
    ```
-3. Buka `https://alskit.vercel.app` → **`Panel`** → **`Mission Planner Link`** → **`Connect`** (`ws://localhost:8765`), lalu tekan **`Set Origin=H`** untuk menyejajarkan posisi drone ke Launchpad.
+   - Di Mission Planner pojok kanan atas pilih **`UDP`** *(bukan `UDPCI`)* → klik **`CONNECT`** → port **`14550`** → **OK**.
+   - Di `https://alskit.vercel.app` → **`Panel`** → **`Mission Planner Link`** → **`Web → MP`** → **`Connect`**.
+   - Terbangkan drone pakai keyboard/RC di web — HUD, attitude, rangefinder, baterai, dan posisi peta di Mission Planner langsung ikut live!
+3. **Opsional — Mirror dari Mission Planner ke Web Sim (`--rx`):**
+   ```powershell
+   py tools\mp_bridge.py --rx
+   ```
+   Lalu forward MAVLink dari Mission Planner (`Ctrl+F` → `MAVLink` → UDP `127.0.0.1:14550`).
 
 ## Deploy ke Vercel
 1. Push repo ini ke GitHub.
