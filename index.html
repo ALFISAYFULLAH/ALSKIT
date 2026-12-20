@@ -1,0 +1,1548 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SAFMC 2027 — Fullscreen WebGL 6-Magnet Sim</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0b1220; }
+    canvas { touch-action: none; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+    input[type="range"] { cursor: pointer; }
+  </style>
+</head>
+<body class="text-white antialiased select-none">
+
+  <!-- Fullscreen 3D Viewport -->
+  <div id="simRoot" class="relative w-screen h-screen overflow-hidden bg-[#0b1220]">
+    <canvas id="glCanvas" class="absolute inset-0 w-full h-full block"></canvas>
+    <canvas id="osdCanvas" class="pointer-events-none absolute inset-0 w-full h-full block"></canvas>
+
+    <!-- Slim Top Floating Bar -->
+    <div class="absolute top-2.5 left-2.5 right-2.5 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+      <!-- Left: Camera & Flight Mode -->
+      <div class="pointer-events-auto flex flex-wrap items-center gap-1 bg-[#0f172a]/80 border border-white/15 rounded-xl px-2 py-1.5 backdrop-blur-md text-xs shadow-lg">
+        <button data-cam="chase" class="cam-btn px-2 py-1 rounded-lg font-medium">Chase</button>
+        <button data-cam="fpv" class="cam-btn px-2 py-1 rounded-lg font-medium">FPV</button>
+        <button data-cam="top" class="cam-btn px-2 py-1 rounded-lg font-medium">Top</button>
+        <button data-cam="iso" class="cam-btn px-2 py-1 rounded-lg font-medium">Orbit</button>
+        <span class="w-px h-4 bg-white/15 mx-0.5"></span>
+        <button id="btnFlightMode" class="px-2 py-1 rounded-lg font-semibold bg-white/10 hover:bg-white/20">ANGLE (M)</button>
+        <button id="btnAltPreset" class="px-2 py-1 rounded-lg font-semibold bg-emerald-600/30 border border-emerald-400/40 text-emerald-200 hover:bg-emerald-600/50" title="Switch 3-Pos (Z): -1 Manual / 0 = 1.00m / +1 = 0.15m">ALT: MAN (Z)</button>
+        <label class="inline-flex items-center gap-1 px-1.5 cursor-pointer text-slate-200">
+          <input id="chkAltHold" type="checkbox" checked class="accent-sky-400" />
+          <span>Alt-Hold</span>
+        </label>
+        <label class="hidden sm:inline-flex items-center gap-1 px-1 text-slate-200">
+          <span>Tilt</span>
+          <input id="rngTilt" type="range" min="0" max="90" value="90" class="w-14 accent-sky-400" />
+          <span id="tiltVal" class="mono w-7">90°</span>
+        </label>
+        <label class="hidden md:inline-flex items-center gap-1 px-1 cursor-pointer text-slate-200">
+          <input id="chkNet" type="checkbox" checked class="accent-sky-400" />
+          <span>Jaring</span>
+        </label>
+        <label class="hidden md:inline-flex items-center gap-1 px-1 cursor-pointer text-amber-200" title="Penjepit GSE di zona pickup agar payload tidak kabur kena downwash">
+          <input id="chkClamp" type="checkbox" checked class="accent-amber-400" />
+          <span>Penjepit</span>
+        </label>
+      </div>
+
+      <!-- Right: Status, Arm, RC, Drawer, Fullscreen -->
+      <div class="pointer-events-auto flex flex-wrap items-center gap-1.5 bg-[#0f172a]/80 border border-white/15 rounded-xl px-2 py-1.5 backdrop-blur-md text-xs shadow-lg">
+        <span id="rcBadge" class="hidden sm:inline px-2 py-0.5 rounded-full text-[11px] border border-white/15 text-slate-300">Keyboard</span>
+        <button id="btnArm" class="px-2.5 py-1 rounded-lg font-semibold bg-red-600 hover:bg-red-500 text-white">DISARM (R)</button>
+        <button id="btnReset" class="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 font-medium">Reset</button>
+        <button id="btnConfigModal" class="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 font-medium">RC</button>
+        <button id="btnTogglePanel" class="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 font-medium">Panel</button>
+        <button id="btnFullscreen" class="px-2 py-1 rounded-lg bg-sky-500/85 hover:bg-sky-400 font-semibold" title="Fullscreen (F)">⛶</button>
+      </div>
+    </div>
+
+    <!-- Alert Toast -->
+    <div id="alertBar" class="pointer-events-none hidden absolute top-16 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-lg text-xs font-semibold shadow-xl border backdrop-blur-md"></div>
+
+    <!-- Top-Left Mission + Takeoff Timer Card -->
+    <div class="pointer-events-none absolute top-16 left-2.5 z-10 bg-[#0f172a]/78 border border-white/15 rounded-xl px-3 py-2 backdrop-blur-md space-y-1 shadow-lg">
+      <div class="flex items-baseline gap-2.5">
+        <span id="timerText" class="mono text-xl font-bold tracking-tight text-white leading-none">00:00.0</span>
+        <span id="timerSub" class="mono text-[11px] text-slate-300">SIAP · /15:00</span>
+      </div>
+      <div class="mono text-xs flex items-center gap-3">
+        <span>TRIP <strong id="hudTrip">0/6</strong></span>
+        <span>SKOR <strong id="hudScore" class="text-emerald-400">0</strong></span>
+        <span id="hudArm" class="px-1.5 py-0.2 rounded bg-emerald-500/25 text-emerald-300 text-[10px] font-bold">ARMED</span>
+      </div>
+      <div class="mono text-[11px] text-slate-300 flex gap-2.5">
+        <span>H:<strong id="hudG" class="text-white">0</strong></span>
+        <span>Izin Bola:<strong id="hudBUnlock" class="text-sky-300">0</strong></span>
+        <span>M:<strong id="hudR" class="text-white">0</strong></span>
+        <span>Izin Cube:<strong id="hudCUnlock" class="text-amber-300">0</strong></span>
+      </div>
+    </div>
+
+    <!-- Top-Right Minimap -->
+    <div class="pointer-events-none absolute top-16 right-2.5 z-10 bg-[#0f172a]/78 border border-white/15 rounded-xl p-1.5 backdrop-blur-md hidden sm:block shadow-lg">
+      <canvas id="miniCanvas" width="132" height="132" class="block rounded-lg"></canvas>
+    </div>
+
+    <!-- Bottom-Left Compact Telemetry -->
+    <div class="pointer-events-none absolute bottom-2.5 left-2.5 z-10 bg-[#0f172a]/80 border border-white/15 rounded-xl px-3 py-2 text-[11px] mono backdrop-blur-md grid grid-cols-4 gap-x-3 gap-y-0.5 shadow-lg">
+      <span>Alt <strong id="telAlt">0.00m</strong></span>
+      <span>Spd <strong id="telSpd">0.0</strong></span>
+      <span>Mass <strong id="telMass">1.65kg</strong></span>
+      <span>TWR <strong id="telTwr">2.47</strong></span>
+      <span>Bat <strong id="telBat" class="text-emerald-400">16.8V</strong></span>
+      <span>Amp <strong id="telAmp">0.0A</strong></span>
+      <span>mAh <strong id="telMah">0</strong></span>
+      <span>CoG <strong id="telCog">0mm</strong></span>
+    </div>
+
+    <!-- Bottom-Right 6-Electromagnet Hex Ring Widget + Actions -->
+    <div class="absolute bottom-2.5 right-2.5 z-20 flex flex-col items-end gap-1.5">
+      <!-- Live Magnet Alignment Status Pill -->
+      <div id="magAlignPill" class="pointer-events-none mono text-[11px] px-2.5 py-1 rounded-lg bg-[#0f172a]/85 border border-white/15 backdrop-blur-md text-slate-300 shadow">
+        EM#<strong id="activeSlotNum">1</strong> · Cari payload di Pickup Zone
+      </div>
+      <div class="flex items-end gap-2">
+        <!-- Mini 6-Magnet Hex Diagram -->
+        <div class="pointer-events-none bg-[#0f172a]/82 border border-white/15 rounded-xl p-1.5 backdrop-blur-md shadow-lg">
+          <svg id="hexSvg" viewBox="0 0 88 88" width="76" height="76" class="block"></svg>
+        </div>
+        <!-- Action Buttons -->
+        <div class="flex flex-col gap-1 text-xs">
+          <button id="btnPickup" class="px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-white font-semibold shadow-md">Kunci Magnet (E)</button>
+          <div class="flex gap-1">
+            <button id="btnCycle" class="px-2 py-1 rounded-lg bg-[#0f172a]/85 border border-white/20 hover:bg-slate-800 font-medium">Slot (C)</button>
+            <button id="btnDrop" class="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-semibold">Drop (Space)</button>
+            <button id="btnTiltSnap" class="px-2 py-1 rounded-lg bg-[#0f172a]/85 border border-white/20 hover:bg-slate-800 font-medium">Tilt (T)</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Collapsible Side Drawer (closed by default for full immersion) -->
+    <aside id="sideDrawer" class="hidden absolute top-16 right-2.5 bottom-24 w-72 z-30 overflow-y-auto bg-[#0f172a]/92 border border-white/15 rounded-xl p-3 space-y-3 text-xs backdrop-blur-md shadow-2xl">
+      <div class="flex items-center justify-between border-b border-white/15 pb-1.5">
+        <span class="font-semibold">Panel Fisika &amp; Stik</span>
+        <button id="btnCloseDrawer" class="px-2 py-0.5 rounded bg-white/10 hover:bg-white/20">✕</button>
+      </div>
+
+      <!-- Dual Stick Monitor -->
+      <div class="space-y-1.5">
+        <div class="flex justify-between text-[11px] text-slate-300"><span>Monitor Stik (Mode 2)</span><span id="inputSrc" class="mono">Keyboard</span></div>
+        <div class="grid grid-cols-2 gap-2">
+          <canvas id="stickLeft" width="112" height="112" class="w-full aspect-square rounded-lg border border-white/15 bg-black/30"></canvas>
+          <canvas id="stickRight" width="112" height="112" class="w-full aspect-square rounded-lg border border-white/15 bg-black/30"></canvas>
+        </div>
+      </div>
+
+      <!-- 4-Motor Mixer -->
+      <div class="space-y-1 mono text-[11px]">
+        <div class="text-slate-300 font-sans font-semibold mb-1">Output 4 Motor (Quad-X)</div>
+        <div class="flex items-center gap-2"><span class="w-16 text-slate-400">M1 RR</span><div class="flex-1 h-2 rounded bg-white/10 overflow-hidden"><div id="mBar0" class="h-full bg-sky-400" style="width:0%"></div></div><span id="mVal0" class="w-8 text-right">0%</span></div>
+        <div class="flex items-center gap-2"><span class="w-16 text-slate-400">M2 FR</span><div class="flex-1 h-2 rounded bg-white/10 overflow-hidden"><div id="mBar1" class="h-full bg-sky-400" style="width:0%"></div></div><span id="mVal1" class="w-8 text-right">0%</span></div>
+        <div class="flex items-center gap-2"><span class="w-16 text-slate-400">M3 RL</span><div class="flex-1 h-2 rounded bg-white/10 overflow-hidden"><div id="mBar2" class="h-full bg-sky-400" style="width:0%"></div></div><span id="mVal2" class="w-8 text-right">0%</span></div>
+        <div class="flex items-center gap-2"><span class="w-16 text-slate-400">M4 FL</span><div class="flex-1 h-2 rounded bg-white/10 overflow-hidden"><div id="mBar3" class="h-full bg-sky-400" style="width:0%"></div></div><span id="mVal3" class="w-8 text-right">0%</span></div>
+      </div>
+
+      <!-- Drone & Magnet Realism Tuning -->
+      <div class="space-y-1.5 pt-2 border-t border-white/15">
+        <div class="font-semibold text-slate-200">Spek Drone &amp; 6 Magnet</div>
+        <label class="flex items-center justify-between"><span class="text-slate-300">Massa kosong (kg)</span><input id="pMass" type="number" min="0.6" max="2.2" step="0.05" value="1.65" class="w-16 px-1.5 py-0.5 rounded border border-white/15 bg-black/30 mono text-right" /></label>
+        <label class="flex items-center justify-between"><span class="text-slate-300">Thrust / motor (N)</span><input id="pMotorT" type="number" min="4" max="20" step="0.5" value="10" class="w-16 px-1.5 py-0.5 rounded border border-white/15 bg-black/30 mono text-right" /></label>
+        <label class="flex items-center justify-between"><span class="text-slate-300">Berat carrier (g)</span><input id="pCarrier" type="number" min="0" max="250" step="5" value="25" class="w-16 px-1.5 py-0.5 rounded border border-white/15 bg-black/30 mono text-right" /></label>
+        <label class="flex items-center justify-between"><span class="text-slate-300">Radius buletan (cm)</span><input id="pMagRad" type="number" min="5" max="20" step="1" value="8" class="w-16 px-1.5 py-0.5 rounded border border-white/15 bg-black/30 mono text-right" /></label>
+        <label class="flex items-center justify-between"><span class="text-slate-300">Posisi kamera FPV</span><select id="pCamMount" class="px-1.5 py-0.5 rounded border border-white/15 bg-black/40 text-[11px]"><option value="front" selected>Hidung Depan (Real)</option><option value="center">Tengah Perut</option></select></label>
+        <label class="flex items-center justify-between"><span class="text-slate-300">Min overlap (%)</span><input id="pMinOv" type="number" min="20" max="95" step="5" value="60" class="w-16 px-1.5 py-0.5 rounded border border-white/15 bg-black/30 mono text-right" /></label>
+        <label class="flex items-center justify-between"><span class="text-slate-300">Jarak vertikal (cm)</span><input id="pMagH" type="number" min="8" max="30" step="1" value="16" class="w-16 px-1.5 py-0.5 rounded border border-white/15 bg-black/30 mono text-right" /></label>
+        <label class="flex items-center justify-between"><span class="text-slate-300">Maks kec. ambil (m/s)</span><input id="pMagSpd" type="number" min="0.3" max="2.5" step="0.1" value="0.9" class="w-16 px-1.5 py-0.5 rounded border border-white/15 bg-black/30 mono text-right" /></label>
+        <label class="flex items-center justify-between"><span class="text-slate-300">Batas lepas jepit (m/s)</span><input id="pClampBreak" type="number" min="0.15" max="1.5" step="0.05" value="0.45" class="w-16 px-1.5 py-0.5 rounded border border-white/15 bg-black/30 mono text-right" /></label>
+      </div>
+
+      <div class="pt-2 border-t border-white/15 text-[11px] text-slate-400 leading-relaxed">
+        <strong class="text-slate-200">Kontrol Keyboard:</strong><br/>
+        <code>W/S</code> Thr · <code>A/D</code> Yaw · <code>↑↓←→</code> Pitch/Roll<br/>
+        <code>E</code> Kunci Magnet · <code>C</code> Ganti Slot EM1–6<br/>
+        <code>Space</code> Drop 1-1 · <code>Z</code> Alt 1.0/0.15m · <code>T</code> Tilt · <code>M</code> Mode · <code>R</code> Arm · <code>F</code> Fullscreen
+      </div>
+    </aside>
+
+    <!-- RC Gamepad Calibration Modal -->
+    <div id="rcModal" class="hidden fixed inset-0 bg-black/65 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+      <div class="bg-[#0f172a] text-white border border-white/20 rounded-xl max-w-lg w-full p-4 space-y-3 shadow-2xl text-xs">
+        <div class="flex items-center justify-between border-b border-white/15 pb-2">
+          <h2 class="text-sm font-semibold">Kalibrasi Remote RC (Web Gamepad API)</h2>
+          <button id="btnCloseModal" class="px-2 py-1 rounded bg-white/10 hover:bg-white/20">Tutup</button>
+        </div>
+        <div class="flex items-center justify-between gap-2">
+          <button id="btnAutoWizard" class="px-2.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 font-semibold">Auto-Detect 4 Stik</button>
+          <span id="detectStatus" class="mono text-[11px] text-amber-300 font-medium"></span>
+        </div>
+        <div id="rcRawAxes" class="bg-black/35 border border-white/15 rounded-lg p-2 space-y-1 max-h-40 overflow-y-auto mono text-[11px]">Belum ada gamepad terdeteksi.</div>
+        <div class="space-y-1.5">
+          <div class="grid grid-cols-12 items-center gap-1.5"><span class="col-span-3">Roll</span><select id="axRoll" class="col-span-4 px-1.5 py-1 rounded border border-white/15 bg-black/40 mono"></select><button data-detect="Roll" class="detect-btn col-span-3 px-2 py-1 rounded bg-white/10 hover:bg-white/20">Detect</button><label class="col-span-2 inline-flex justify-end gap-1"><input id="invRoll" type="checkbox" class="accent-sky-400" />Inv</label></div>
+          <div class="grid grid-cols-12 items-center gap-1.5"><span class="col-span-3">Pitch</span><select id="axPitch" class="col-span-4 px-1.5 py-1 rounded border border-white/15 bg-black/40 mono"></select><button data-detect="Pitch" class="detect-btn col-span-3 px-2 py-1 rounded bg-white/10 hover:bg-white/20">Detect</button><label class="col-span-2 inline-flex justify-end gap-1"><input id="invPitch" type="checkbox" checked class="accent-sky-400" />Inv</label></div>
+          <div class="grid grid-cols-12 items-center gap-1.5"><span class="col-span-3">Throttle</span><select id="axThr" class="col-span-4 px-1.5 py-1 rounded border border-white/15 bg-black/40 mono"></select><button data-detect="Thr" class="detect-btn col-span-3 px-2 py-1 rounded bg-white/10 hover:bg-white/20">Detect</button><label class="col-span-2 inline-flex justify-end gap-1"><input id="invThr" type="checkbox" class="accent-sky-400" />Inv</label></div>
+          <div class="grid grid-cols-12 items-center gap-1.5"><span class="col-span-3">Yaw</span><select id="axYaw" class="col-span-4 px-1.5 py-1 rounded border border-white/15 bg-black/40 mono"></select><button data-detect="Yaw" class="detect-btn col-span-3 px-2 py-1 rounded bg-white/10 hover:bg-white/20">Detect</button><label class="col-span-2 inline-flex justify-end gap-1"><input id="invYaw" type="checkbox" class="accent-sky-400" />Inv</label></div>
+        </div>
+        <div class="space-y-1.5 pt-2 border-t border-white/15">
+          <div class="text-[11px] font-semibold text-slate-300">Switch Remote (Button atau Axis CH5/CH6)</div>
+          <div class="grid grid-cols-12 items-center gap-1.5"><span class="col-span-4">Kunci Magnet</span><span id="lblSwPickup" class="col-span-4 mono text-[11px] px-1.5 py-1 rounded border border-white/15 bg-black/40 truncate">Btn 0</span><button data-detect-sw="swPickup" class="detect-sw-btn col-span-4 px-2 py-1 rounded bg-white/10 hover:bg-white/20">Detect Switch</button></div>
+          <div class="grid grid-cols-12 items-center gap-1.5"><span class="col-span-4">Drop 1-1</span><span id="lblSwDrop" class="col-span-4 mono text-[11px] px-1.5 py-1 rounded border border-white/15 bg-black/40 truncate">Btn 1</span><button data-detect-sw="swDrop" class="detect-sw-btn col-span-4 px-2 py-1 rounded bg-white/10 hover:bg-white/20">Detect Switch</button></div>
+          <div class="grid grid-cols-12 items-center gap-1.5"><span class="col-span-4">Tilt Cam</span><span id="lblSwTilt" class="col-span-4 mono text-[11px] px-1.5 py-1 rounded border border-white/15 bg-black/40 truncate">Tidak diset</span><button data-detect-sw="swTilt" class="detect-sw-btn col-span-4 px-2 py-1 rounded bg-white/10 hover:bg-white/20">Detect Switch</button></div>
+          <div class="grid grid-cols-12 items-center gap-1.5"><span class="col-span-4">Alt -1/0/+1</span><span id="lblSwAlt" class="col-span-3 mono text-[10.5px] px-1.5 py-1 rounded border border-white/15 bg-black/40 truncate">Tidak diset</span><button data-detect-sw="swAlt" class="detect-sw-btn col-span-3 px-2 py-1 rounded bg-white/10 hover:bg-white/20">Detect</button><label class="col-span-2 inline-flex justify-end gap-1 text-[10.5px]"><input id="invAlt" type="checkbox" class="accent-sky-400" />Inv</label></div>
+          <p class="text-[10.5px] text-slate-400 leading-snug">3-Posisi Alt: <code>-1</code> Manual · <code>0</code> = <strong>1.00 m</strong> · <code>+1</code> = <strong>0.15 m</strong> (centang <em>Inv</em> jika kebalik).</p>
+        </div>
+        <div class="grid grid-cols-2 gap-2 pt-1 border-t border-white/15">
+          <label class="flex items-center justify-between gap-1"><span class="text-slate-300">Deadzone</span><input id="rcDeadzone" type="number" min="0" max="0.25" step="0.01" value="0.05" class="w-16 px-1.5 py-0.5 rounded border border-white/15 bg-black/40 mono text-right" /></label>
+          <label class="flex items-center justify-between gap-1"><span class="text-slate-300">Expo</span><input id="rcExpo" type="number" min="0" max="0.8" step="0.05" value="0.25" class="w-16 px-1.5 py-0.5 rounded border border-white/15 bg-black/40 mono text-right" /></label>
+        </div>
+        <div class="flex justify-end gap-2">
+          <button id="btnPresetEdge" class="px-2.5 py-1 rounded bg-white/10 hover:bg-white/20">EdgeTX (AETR)</button>
+          <button id="btnPresetXbox" class="px-2.5 py-1 rounded bg-white/10 hover:bg-white/20">Xbox</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+(function () {
+  const glCanvas = document.getElementById('glCanvas');
+  const osdCanvas = document.getElementById('osdCanvas');
+  const octx = osdCanvas.getContext('2d');
+  const miniCanvas = document.getElementById('miniCanvas');
+  const mctx = miniCanvas.getContext('2d');
+  const stickL = document.getElementById('stickLeft').getContext('2d');
+  const stickR = document.getElementById('stickRight').getContext('2d');
+
+  const gl = glCanvas.getContext('webgl', { antialias: true, alpha: false });
+  if (!gl) { octx.fillStyle = '#fff'; octx.fillText('Browser tidak mendukung WebGL.', 24, 40); return; }
+
+  // --- Matrix Math ---
+  const M4 = {
+    id() { const m = new Float32Array(16); m[0] = m[5] = m[10] = m[15] = 1; return m; },
+    mul(a, b) {
+      const o = new Float32Array(16);
+      for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++)
+        o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+      return o;
+    },
+    persp(fov, aspect, near, far) {
+      const f = 1 / Math.tan(fov * 0.5), nf = 1 / (near - far), m = new Float32Array(16);
+      m[0] = f / aspect; m[5] = f; m[10] = (far + near) * nf; m[11] = -1; m[14] = (2 * far * near) * nf; return m;
+    },
+    lookAt(e, c, u) {
+      let zx = e[0] - c[0], zy = e[1] - c[1], zz = e[2] - c[2], zl = Math.hypot(zx, zy, zz) || 1; zx /= zl; zy /= zl; zz /= zl;
+      let xx = u[1] * zz - u[2] * zy, xy = u[2] * zx - u[0] * zz, xz = u[0] * zy - u[1] * zx, xl = Math.hypot(xx, xy, xz) || 1; xx /= xl; xy /= xl; xz /= xl;
+      const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx, m = M4.id();
+      m[0] = xx; m[4] = xy; m[8] = xz; m[12] = -(xx * e[0] + xy * e[1] + xz * e[2]);
+      m[1] = yx; m[5] = yy; m[9] = yz; m[13] = -(yx * e[0] + yy * e[1] + yz * e[2]);
+      m[2] = zx; m[6] = zy; m[10] = zz; m[14] = -(zx * e[0] + zy * e[1] + zz * e[2]);
+      return m;
+    },
+    trs(x, y, z, rx, ry, rz, sx = 1, sy = 1, sz = 1) {
+      const T = M4.id(); T[12] = x; T[13] = y; T[14] = z;
+      const cy = Math.cos(ry), syA = Math.sin(ry), Ry = M4.id(); Ry[0] = cy; Ry[2] = -syA; Ry[8] = syA; Ry[10] = cy;
+      const cx = Math.cos(rx), sxA = Math.sin(rx), Rx = M4.id(); Rx[5] = cx; Rx[6] = sxA; Rx[9] = -sxA; Rx[10] = cx;
+      const cz = Math.cos(rz), szA = Math.sin(rz), Rz = M4.id(); Rz[0] = cz; Rz[1] = szA; Rz[4] = -szA; Rz[5] = cz;
+      const S = M4.id(); S[0] = sx; S[5] = sy; S[10] = sz;
+      return M4.mul(M4.mul(M4.mul(T, Ry), Rx), M4.mul(Rz, S));
+    }
+  };
+
+  // --- Shaders ---
+  const VS = `attribute vec3 aPos,aNor;attribute vec2 aUv;attribute vec4 aCol;uniform mat4 uMVP,uModel;varying vec3 vNor,vWorld;varying vec2 vUv;varying vec4 vCol;void main(){vec4 w=uModel*vec4(aPos,1.0);vWorld=w.xyz;vNor=mat3(uModel)*aNor;vUv=aUv;vCol=aCol;gl_Position=uMVP*vec4(aPos,1.0);}`;
+  const FS = `precision mediump float;varying vec3 vNor,vWorld;varying vec2 vUv;varying vec4 vCol;uniform vec3 uCam,uLightDir,uFogCol;uniform float uUseTex,uSpec;uniform sampler2D uTex;void main(){vec4 b=vCol;if(uUseTex>0.5)b*=texture2D(uTex,vUv);if(b.a<0.03)discard;vec3 N=normalize(vNor),L=normalize(uLightDir),V=normalize(uCam-vWorld),H=normalize(L+V);float d=max(dot(N,L),0.0);float h=N.y*0.5+0.5;vec3 amb=mix(vec3(0.26,0.29,0.36),vec3(0.50,0.54,0.62),h);float sp=pow(max(dot(N,H),0.0),32.0)*uSpec;vec3 c=b.rgb*(amb+d*vec3(0.52,0.50,0.46))+vec3(sp);float fog=clamp((length(uCam-vWorld)-18.0)/38.0,0.0,0.55);gl_FragColor=vec4(mix(c,uFogCol,fog),b.a);}`;
+  const mkSh = (t, s) => { const sh = gl.createShader(t); gl.shaderSource(sh, s); gl.compileShader(sh); return sh; };
+  const prog = gl.createProgram(); gl.attachShader(prog, mkSh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, mkSh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog); gl.useProgram(prog);
+  const loc = {
+    aPos: gl.getAttribLocation(prog, 'aPos'), aNor: gl.getAttribLocation(prog, 'aNor'), aUv: gl.getAttribLocation(prog, 'aUv'), aCol: gl.getAttribLocation(prog, 'aCol'),
+    uMVP: gl.getUniformLocation(prog, 'uMVP'), uModel: gl.getUniformLocation(prog, 'uModel'), uCam: gl.getUniformLocation(prog, 'uCam'),
+    uLightDir: gl.getUniformLocation(prog, 'uLightDir'), uFogCol: gl.getUniformLocation(prog, 'uFogCol'), uUseTex: gl.getUniformLocation(prog, 'uUseTex'), uSpec: gl.getUniformLocation(prog, 'uSpec'), uTex: gl.getUniformLocation(prog, 'uTex'),
+  };
+  function makeTex(cnv, rep = false) {
+    const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cnv);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, rep ? gl.REPEAT : gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, rep ? gl.REPEAT : gl.CLAMP_TO_EDGE);
+    const ext = gl.getExtension('EXT_texture_filter_anisotropic');
+    if (ext) gl.texParameterf(gl.TEXTURE_2D, ext.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+    return t;
+  }
+
+  // --- Arena Geometry ---
+  const PANTRY_P = { x: -2.5, z: 7.5 }, ICM_P = { x: -7.0, z: -7.0 }, ICM_D = { x: -7.0, z: -3.5 };
+  const OVEN_D = { x: 7.5, z: -1.0 }, OVEN_P = { x: 7.5, z: 2.2 }, SERVING_Z = -8.2;
+  const SERVING_BOXES = Array.from({ length: 6 }, (_, i) => ({ x: (i - 2.5) * 0.85, z: SERVING_Z }));
+  const WALL_H = 3.0, NET_H = 4.2;
+  const WALLS = [
+    { x: 1.75, z: 4.88, w: 16.5, d: 0.24, h: WALL_H },
+    { x: -4.0, z: -6.6, w: 0.24, d: 6.8, h: WALL_H },
+    { x: 1.1, z: -5.0, w: 10.2, d: 0.24, h: WALL_H },
+    { x: 3.8, z: 1.75, w: 0.24, d: 6.5, h: WALL_H },
+  ];
+
+  // Richer, glare-free HD Arena Floor Texture (1024px)
+  function createFloorTex() {
+    const S = 1024, c = document.createElement('canvas'); c.width = c.height = S;
+    const g = c.getContext('2d'), px = v => ((v + 10) / 20) * S, sz = v => (v / 20) * S;
+    g.fillStyle = '#c8d3df'; g.fillRect(0, 0, S, S);
+    for (let i = 0; i < 6500; i++) {
+      g.fillStyle = i % 2 === 0 ? 'rgba(15,23,42,0.04)' : 'rgba(255,255,255,0.05)';
+      g.fillRect(Math.random() * S, Math.random() * S, 2, 2);
+    }
+    // Distinct matte colors (easy to read in FPV!)
+    g.fillStyle = '#e5b8aa'; g.fillRect(px(-10), px(5), sz(15), sz(5));       // Pantry
+    g.fillStyle = '#97cf76'; g.fillRect(px(5), px(5), sz(5), sz(5));         // Launchpad
+    g.fillStyle = '#9cc9f0'; g.fillRect(px(-10), px(-10), sz(6), sz(9));     // IC Maker
+    g.fillStyle = '#cfb2e3'; g.fillRect(px(-3.8), px(-10), sz(13.8), sz(5)); // Serving Counter
+    g.fillStyle = '#e5d98a'; g.fillRect(px(3.9), px(-4.8), sz(6.1), sz(9.6));// Oven
+
+    for (let i = -10; i <= 10; i++) {
+      g.strokeStyle = i % 5 === 0 ? 'rgba(15,23,42,0.28)' : 'rgba(15,23,42,0.10)';
+      g.lineWidth = i % 5 === 0 ? 2 : 1;
+      g.beginPath(); g.moveTo(px(i), 0); g.lineTo(px(i), S); g.stroke();
+      g.beginPath(); g.moveTo(0, px(i)); g.lineTo(S, px(i)); g.stroke();
+    }
+    // Launchpad H
+    g.strokeStyle = '#14532d'; g.lineWidth = 8; g.beginPath(); g.arc(px(7.5), px(7.5), sz(1.75), 0, Math.PI * 2); g.stroke();
+    g.fillStyle = '#14532d'; g.fillRect(px(6.8), px(6.5), sz(0.32), sz(2.0)); g.fillRect(px(7.88), px(6.5), sz(0.32), sz(2.0)); g.fillRect(px(6.8), px(7.34), sz(1.4), sz(0.32));
+
+    // Pickup Zones (2x2m)
+    const drawP = (cx, cz, kind) => {
+      g.fillStyle = '#1e40af'; g.fillRect(px(cx - 1), px(cz - 1), sz(2), sz(2));
+      g.strokeStyle = '#e0f2fe'; g.lineWidth = 5; g.strokeRect(px(cx - 1), px(cz - 1), sz(2), sz(2));
+      if (kind !== 'oven') {
+        g.save(); g.strokeStyle = 'rgba(255,255,255,0.65)'; g.lineWidth = 3; g.setLineDash([10, 7]);
+        g.beginPath(); g.arc(px(cx), px(cz), sz(0.75), 0, Math.PI * 2); g.stroke(); g.restore();
+      }
+      const xMark = (x, z, col) => { const d = sz(0.11); g.strokeStyle = col; g.lineWidth = 4; g.beginPath(); g.moveTo(px(x) - d, px(z) - d); g.lineTo(px(x) + d, px(z) + d); g.moveTo(px(x) + d, px(z) - d); g.lineTo(px(x) - d, px(z) + d); g.stroke(); };
+      if (kind === 'pantry') for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2 - Math.PI / 2 + Math.PI / 12; xMark(cx + Math.cos(a) * 0.75, cz + Math.sin(a) * 0.75, i % 2 === 0 ? '#4ade80' : '#f87171'); }
+      else if (kind === 'icmaker') for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; xMark(cx + Math.cos(a) * 0.75, cz + Math.sin(a) * 0.75, '#ffffff'); }
+      else for (const ix of [-0.75, 0, 0.75]) for (const iz of [-0.75, 0.75]) xMark(cx + ix, cz + iz, '#e2e8f0');
+    };
+    drawP(PANTRY_P.x, PANTRY_P.z, 'pantry'); drawP(ICM_P.x, ICM_P.z, 'icmaker'); drawP(OVEN_P.x, OVEN_P.z, 'oven');
+
+    // High-contrast Drop Zones (SUGAR / FLOUR)
+    const drawD = (cx, cz, lbl) => {
+      g.fillStyle = '#facc15'; g.fillRect(px(cx - 0.7), px(cz - 0.7), sz(1.4), sz(1.4));
+      g.strokeStyle = '#713f12'; g.lineWidth = 8; g.strokeRect(px(cx - 0.7), px(cz - 0.7), sz(1.4), sz(1.4));
+      g.fillStyle = '#422006'; g.font = 'bold 21px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText('DROP', px(cx), px(cz) - 13); g.fillText(lbl, px(cx), px(cz) + 12);
+    };
+    drawD(ICM_D.x, ICM_D.z, 'SUGAR'); drawD(OVEN_D.x, OVEN_D.z, 'FLOUR');
+
+    // Serving Counters SC1-SC6
+    SERVING_BOXES.forEach((b, i) => {
+      g.fillStyle = '#f59e0b'; g.fillRect(px(b.x - 0.35), px(b.z - 0.35), sz(0.7), sz(0.7));
+      g.strokeStyle = '#78350f'; g.lineWidth = 5; g.strokeRect(px(b.x - 0.35), px(b.z - 0.35), sz(0.7), sz(0.7));
+      g.fillStyle = '#451a03'; g.font = 'bold 18px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('SC' + (i + 1), px(b.x), px(b.z));
+    });
+
+    // Red Pantry line
+    g.save(); g.strokeStyle = '#dc2626'; g.lineWidth = 10; g.setLineDash([22, 14]); g.beginPath(); g.moveTo(0, px(5)); g.lineTo(S, px(5)); g.stroke(); g.restore();
+
+    g.fillStyle = 'rgba(15,23,42,0.72)'; g.font = 'bold 25px sans-serif'; g.textAlign = 'center';
+    g.fillText('PANTRY (NO CROSS)', px(-2.5), px(9.35));
+    g.fillText('LAUNCHPAD 5×5m', px(7.5), px(9.55));
+    g.fillText('IC MAKER', px(-7.0), px(-9.15));
+    g.fillText('SERVING COUNTER', px(0.0), px(-9.35));
+    g.fillText('OVEN', px(7.5), px(-3.6));
+    g.fillStyle = '#92400e'; g.font = 'bold 20px sans-serif'; g.fillText('CELAH ≥3m', px(-8.2), px(4.35));
+    return makeTex(c, false);
+  }
+  function createWallTex() {
+    const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+    g.fillStyle = '#334155'; g.fillRect(0, 0, 256, 256);
+    for (let x = 0; x < 256; x += 64) { g.strokeStyle = 'rgba(255,255,255,0.08)'; g.lineWidth = 2; g.strokeRect(x + 1, 1, 62, 254); }
+    g.fillStyle = '#0f172a'; g.fillRect(0, 224, 256, 32); g.fillStyle = '#f59e0b'; g.fillRect(0, 218, 256, 6);
+    return makeTex(c, true);
+  }
+  function createNetTex() {
+    const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+    g.strokeStyle = 'rgba(203,213,225,0.34)'; g.lineWidth = 2;
+    for (let i = 0; i <= 128; i += 32) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 128); g.stroke(); g.beginPath(); g.moveTo(0, i); g.lineTo(128, i); g.stroke(); }
+    return makeTex(c, true);
+  }
+  const texFloor = createFloorTex(), texWall = createWallTex(), texNet = createNetTex();
+
+  // --- Mesh Builder ---
+  class MB {
+    constructor() { this.p = []; this.n = []; this.uv = []; this.c = []; }
+    quad(a, b, c, d, nor, col, uv = [[0, 0], [1, 0], [1, 1], [0, 1]]) {
+      const idx = [a, b, c, a, c, d], uvi = [uv[0], uv[1], uv[2], uv[0], uv[2], uv[3]];
+      for (let i = 0; i < 6; i++) { this.p.push(...idx[i]); this.n.push(...nor); this.uv.push(...uvi[i]); this.c.push(col[0], col[1], col[2], col[3] ?? 1); }
+    }
+    box(x, y, z, w, h, d, col, uvs = [1, 1]) {
+      const hw = w / 2, hh = h / 2, hd = d / 2, x0 = x - hw, x1 = x + hw, y0 = y - hh, y1 = y + hh, z0 = z - hd, z1 = z + hd, [u, v] = uvs;
+      this.quad([x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1], [0, 1, 0], col, [[0, 0], [u, 0], [u, v], [0, v]]);
+      this.quad([x0, y0, z1], [x1, y0, z1], [x1, y0, z0], [x0, y0, z0], [0, -1, 0], col);
+      this.quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1], col, [[0, v], [u, v], [u, 0], [0, 0]]);
+      this.quad([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [0, 0, -1], col, [[0, v], [u, v], [u, 0], [0, 0]]);
+      this.quad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [1, 0, 0], col, [[0, v], [u, v], [u, 0], [0, 0]]);
+      this.quad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [-1, 0, 0], col, [[0, v], [u, v], [u, 0], [0, 0]]);
+    }
+    sphere(r, lat, lon, col) {
+      for (let i = 0; i < lat; i++) {
+        const t0 = i / lat * Math.PI, t1 = (i + 1) / lat * Math.PI;
+        for (let j = 0; j < lon; j++) {
+          const p0 = j / lon * Math.PI * 2, p1 = (j + 1) / lon * Math.PI * 2;
+          const pt = (t, p) => [r * Math.sin(t) * Math.cos(p), r * Math.cos(t), r * Math.sin(t) * Math.sin(p)];
+          const a = pt(t0, p0), b = pt(t0, p1), c = pt(t1, p1), d = pt(t1, p0), n = pt((t0 + t1) / 2, (p0 + p1) / 2);
+          this.quad(a, b, c, d, [n[0] / r, n[1] / r, n[2] / r], col);
+        }
+      }
+    }
+    disc(y, r, segs, col) {
+      for (let i = 0; i < segs; i++) {
+        const a0 = i / segs * Math.PI * 2, a1 = (i + 1) / segs * Math.PI * 2;
+        this.p.push(0, y, 0, Math.cos(a1) * r, y, Math.sin(a1) * r, Math.cos(a0) * r, y, Math.sin(a0) * r);
+        for (let k = 0; k < 3; k++) { this.n.push(0, 1, 0); this.uv.push(0.5, 0.5); this.c.push(col[0], col[1], col[2], col[3] ?? 1); }
+      }
+    }
+    build() {
+      const mk = a => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(a), gl.STATIC_DRAW); return b; };
+      return { pos: mk(this.p), nor: mk(this.n), uv: mk(this.uv), col: mk(this.c), count: this.p.length / 3 };
+    }
+  }
+  function drawMesh(mesh, model, vp, tex = null, spec = 0.08) {
+    gl.uniformMatrix4fv(loc.uModel, false, model);
+    gl.uniformMatrix4fv(loc.uMVP, false, M4.mul(vp, model));
+    gl.uniform1f(loc.uUseTex, tex ? 1 : 0); gl.uniform1f(loc.uSpec, spec);
+    if (tex) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(loc.uTex, 0); }
+    const bd = (b, a, n) => { gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, n, gl.FLOAT, false, 0, 0); };
+    bd(mesh.pos, loc.aPos, 3); bd(mesh.nor, loc.aNor, 3); bd(mesh.uv, loc.aUv, 2); bd(mesh.col, loc.aCol, 4);
+    gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+  }
+
+  // Static Meshes
+  const floorMesh = (() => { const m = new MB(); m.quad([-10, 0, -10], [10, 0, -10], [10, 0, 10], [-10, 0, 10], [0, 1, 0], [1, 1, 1, 1]); return m.build(); })();
+  const outerMesh = (() => { const m = new MB(); m.box(0, -0.25, 0, 50, 0.46, 50, [0.13, 0.16, 0.22, 1]); return m.build(); })();
+  const wallMesh = (() => { const m = new MB(); WALLS.forEach(w => m.box(w.x, w.h / 2, w.z, w.w, w.h, w.d, [1, 1, 1, 1], [Math.max(1, w.w / 2.2), 1])); return m.build(); })();
+  const pillarMesh = (() => { const m = new MB(); [[-10, -10], [10, -10], [10, 10], [-10, 10]].forEach(([x, z]) => m.box(x, NET_H / 2, z, 0.22, NET_H, 0.22, [0.35, 0.42, 0.52, 1])); return m.build(); })();
+  const netMesh = (() => {
+    const m = new MB();
+    m.quad([-10, 0, -10], [10, 0, -10], [10, NET_H, -10], [-10, NET_H, -10], [0, 0, 1], [1, 1, 1, 0.42], [[0, 0], [10, 0], [10, 2], [0, 2]]);
+    m.quad([10, 0, 10], [-10, 0, 10], [-10, NET_H, 10], [10, NET_H, 10], [0, 0, -1], [1, 1, 1, 0.42], [[0, 0], [10, 0], [10, 2], [0, 2]]);
+    m.quad([-10, 0, 10], [-10, 0, -10], [-10, NET_H, -10], [-10, NET_H, 10], [1, 0, 0], [1, 1, 1, 0.42], [[0, 0], [10, 0], [10, 2], [0, 2]]);
+    m.quad([10, 0, -10], [10, 0, 10], [10, NET_H, 10], [10, NET_H, -10], [-1, 0, 0], [1, 1, 1, 0.42], [[0, 0], [10, 0], [10, 2], [0, 2]]);
+    m.quad([-10, NET_H, -10], [10, NET_H, -10], [10, NET_H, 10], [-10, NET_H, 10], [0, -1, 0], [1, 1, 1, 0.30], [[0, 0], [10, 0], [10, 10], [0, 10]]);
+    return m.build();
+  })();
+
+  // Payload Meshes (with metallic steel plate on top for magnetic pickup!)
+  const greenBagMesh = (() => { const m = new MB(); m.box(0, 0.02, 0, 0.14, 0.04, 0.14, [0.09, 0.65, 0.29, 1]); m.box(0, 0.048, 0, 0.10, 0.018, 0.10, [0.16, 0.80, 0.38, 1]); m.box(0, 0.072, 0, 0.055, 0.008, 0.055, [0.85, 0.88, 0.92, 1]); return m.build(); })();
+  const redBagMesh = (() => { const m = new MB(); m.box(0, 0.02, 0, 0.14, 0.04, 0.14, [0.82, 0.15, 0.15, 1]); m.box(0, 0.048, 0, 0.10, 0.018, 0.10, [0.94, 0.28, 0.28, 1]); m.box(0, 0.072, 0, 0.055, 0.008, 0.055, [0.85, 0.88, 0.92, 1]); return m.build(); })();
+  const ballMesh = (() => { const m = new MB(); m.sphere(0.052, 12, 16, [0.90, 0.93, 0.96, 1]); m.box(0, 0.058, 0, 0.05, 0.008, 0.05, [0.82, 0.86, 0.90, 1]); return m.build(); })();
+  const cubeMesh = (() => { const m = new MB(); m.box(0, 0.04, 0, 0.08, 0.08, 0.08, [0.42, 0.49, 0.59, 1]); m.box(0, 0.086, 0, 0.05, 0.008, 0.05, [0.85, 0.88, 0.92, 1]); return m.build(); })();
+
+  // Low-profile GSE Penjepit / Spring-Clip Cradle Meshes (keeps payload bottom <= 1cm!)
+  function makeClampMesh(halfSpan, jawH, jawCol, baseCol) {
+    const m = new MB();
+    // Thin ground base plate (~6mm)
+    m.box(0, 0.003, 0, halfSpan * 2 + 0.026, 0.006, halfSpan * 2 + 0.026, baseCol);
+    // 4 spring clip side jaws hugging the payload
+    const jThick = 0.014, jLen = Math.max(0.036, halfSpan * 0.72), off = halfSpan + jThick * 0.45;
+    m.box(off, jawH * 0.5, 0, jThick, jawH, jLen, jawCol);
+    m.box(-off, jawH * 0.5, 0, jThick, jawH, jLen, jawCol);
+    m.box(0, jawH * 0.5, off, jLen, jawH, jThick, jawCol);
+    m.box(0, jawH * 0.5, -off, jLen, jawH, jThick, jawCol);
+    // Tiny top lip tabs pointing inward so it reads clearly as a penjepit
+    m.box(off - 0.004, jawH + 0.003, 0, 0.018, 0.006, jLen * 0.65, jawCol);
+    m.box(-off + 0.004, jawH + 0.003, 0, 0.018, 0.006, jLen * 0.65, jawCol);
+    return m.build();
+  }
+  const clampBagHeld = makeClampMesh(0.072, 0.028, [0.96, 0.70, 0.12, 1], [0.16, 0.21, 0.30, 1]);
+  const clampBagOpen = makeClampMesh(0.082, 0.022, [0.42, 0.48, 0.58, 0.78], [0.16, 0.21, 0.30, 0.75]);
+  const clampBallHeld = makeClampMesh(0.052, 0.038, [0.98, 0.74, 0.14, 1], [0.16, 0.21, 0.30, 1]);
+  const clampBallOpen = makeClampMesh(0.062, 0.030, [0.42, 0.48, 0.58, 0.78], [0.16, 0.21, 0.30, 0.75]);
+  const clampCubeHeld = makeClampMesh(0.042, 0.032, [0.96, 0.70, 0.12, 1], [0.16, 0.21, 0.30, 1]);
+  const clampCubeOpen = makeClampMesh(0.052, 0.024, [0.42, 0.48, 0.58, 0.78], [0.16, 0.21, 0.30, 0.75]);
+
+  // Drone & Magnet Coil Meshes
+  const droneBodyMesh = (() => {
+    const m = new MB();
+    m.box(0, 0, 0, 0.22, 0.04, 0.24, [0.12, 0.15, 0.20, 1]);
+    m.box(0, 0.045, 0.01, 0.11, 0.05, 0.17, [0.07, 0.09, 0.13, 1]);
+    m.box(0, 0.01, -0.14, 0.075, 0.05, 0.06, [0.02, 0.58, 0.92, 1]);
+    [[0.24, 0.24, [0.95, 0.2, 0.2, 1]], [0.24, -0.24, [0.15, 0.85, 0.35, 1]], [-0.24, 0.24, [0.95, 0.2, 0.2, 1]], [-0.24, -0.24, [0.15, 0.85, 0.35, 1]]].forEach(([x, z, led]) => {
+      for (let t = 0.2; t <= 1.0; t += 0.2) m.box(x * t, 0.01, z * t, 0.05, 0.02, 0.05, [0.15, 0.19, 0.26, 1]);
+      m.box(x, 0.032, z, 0.06, 0.045, 0.06, [0.25, 0.30, 0.38, 1]);
+      m.box(x, -0.005, z, 0.035, 0.016, 0.035, led);
+    });
+    return m.build();
+  })();
+  const coilActiveMesh = (() => { const m = new MB(); m.box(0, 0, 0, 0.05, 0.028, 0.05, [0.10, 0.78, 0.98, 1]); return m.build(); })();
+  const coilHeldMesh = (() => { const m = new MB(); m.box(0, 0, 0, 0.05, 0.028, 0.05, [0.98, 0.65, 0.10, 1]); return m.build(); })();
+  const coilIdleMesh = (() => { const m = new MB(); m.box(0, 0, 0, 0.045, 0.024, 0.045, [0.28, 0.33, 0.42, 1]); return m.build(); })();
+  const propDiscMesh = (() => { const m = new MB(); m.disc(0, 0.15, 18, [0.35, 0.78, 0.98, 0.35]); return m.build(); })();
+  const shadowMesh = (() => { const m = new MB(); m.disc(0.008, 0.36, 16, [0.02, 0.04, 0.08, 0.38]); return m.build(); })();
+
+  // --- Hex Ring 6-Electromagnet Config (Ø 35 cm) ---
+  const SLOT_R = 0.175;
+  const SLOTS = Array.from({ length: 6 }, (_, i) => {
+    const a = (i / 6) * Math.PI * 2 - Math.PI / 2; // slot 0 at front (-Z)
+    return { lx: Math.cos(a) * SLOT_R, lz: Math.sin(a) * SLOT_R };
+  });
+  const DROP_ORDER = [0, 3, 1, 4, 2, 5]; // balanced opposite order
+  let activeSlot = 0;
+
+  // --- Mission & Timer State ---
+  const G = 9.81, RHO = 1.225;
+  const drone = { x: 7.5, y: 0.08, z: 7.5, vx: 0, vy: 0, vz: 0, prevVx: 0, prevVz: 0, roll: 0, pitch: 0, yaw: 0, p: 0, q: 0, r: 0, motors: [0, 0, 0, 0], armed: true, onGround: true, mode: 'ANGLE', altPreset: 'manual', camTilt: 90, batV: 16.8, currentA: 0, mah: 0, pidInt: [0, 0, 0], prevErr: [0, 0, 0] };
+  let payloads = [], tripCount = 0, lastSideSouth = true, greenDep = 0, redDep = 0, ballPicked = 0, cubePicked = 0, score = 0;
+  let timerStarted = false, timerSec = 0, timerExpired = false, alertTimer = 0, simClock = 0, lastVP = M4.id();
+  let shakeTimer = 0, shakeAmp = 0, bumpAlertCd = 0;
+  const bumpRings = []; // { x, y, z, age, dur, hard }
+
+  function fmtTime(sec) {
+    const s = Math.max(0, sec), m = Math.floor(s / 60), r = s - m * 60;
+    return `${String(m).padStart(2, '0')}:${r < 10 ? '0' : ''}${r.toFixed(1)}`;
+  }
+
+  function showAlert(msg, kind = 'info', dur = 1.9) {
+    alertTimer = dur;
+    const el = document.getElementById('alertBar');
+    el.textContent = msg; el.classList.remove('hidden');
+    el.className = 'pointer-events-none absolute top-16 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-lg text-xs font-semibold shadow-xl border backdrop-blur-md ' +
+      (kind === 'error' ? 'bg-red-600/95 text-white border-red-400' : kind === 'success' ? 'bg-emerald-600/95 text-white border-emerald-400' : kind === 'warn' ? 'bg-amber-400/95 text-slate-950 border-amber-200' : 'bg-slate-900/92 text-white border-white/20');
+  }
+
+  function initPayloads() {
+    payloads = [];
+    bumpRings.length = 0;
+    const mk = (type, mass, rad, plateY, x, y, z) => ({
+      type, mass, rad, plateY, x, y, z, homeX: x, homeZ: z,
+      vx: 0, vy: 0, vz: 0, sx: 0, sz: 0, svx: 0, svz: 0,
+      wobble: 0, wobPhase: 0, wobDirX: 1, wobDirZ: 0,
+      clamped: true, bumpCd: 0, state: 'ground', slot: -1, scored: false
+    });
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 - Math.PI / 2 + Math.PI / 12;
+      payloads.push(mk(i % 2 === 0 ? 'green' : 'red', 0.085, 0.068, 0.08, PANTRY_P.x + Math.cos(a) * 0.75, 0.004, PANTRY_P.z + Math.sin(a) * 0.75));
+    }
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      payloads.push(mk('ball', 0.042, 0.045, 0.115, ICM_P.x + Math.cos(a) * 0.75, 0.056, ICM_P.z + Math.sin(a) * 0.75));
+    }
+    for (const ix of [-0.75, 0, 0.75]) for (const iz of [-0.75, 0.75]) {
+      payloads.push(mk('cube', 0.030, 0.034, 0.095, OVEN_P.x + ix, 0.004, OVEN_P.z + iz));
+    }
+  }
+
+  function getSlotWorldPos(si) {
+    const sl = SLOTS[si], cY = Math.cos(drone.yaw), sY = Math.sin(drone.yaw);
+    return { x: drone.x + sl.lx * cY - sl.lz * sY, y: drone.y - 0.04, z: drone.z + sl.lx * sY + sl.lz * cY };
+  }
+
+  function getMagnetParams() {
+    return {
+      rad: Math.max(0.05, (Number(document.getElementById('pMagRad').value) || 8) / 100),
+      minOv: Math.max(20, Math.min(95, Number(document.getElementById('pMinOv').value) || 60)),
+      vh: Math.max(0.06, (Number(document.getElementById('pMagH').value) || 16) / 100),
+      maxSpd: Math.max(0.25, Number(document.getElementById('pMagSpd').value) || 0.9),
+      maxTiltRad: (18 * Math.PI) / 180,
+    };
+  }
+
+  // Exact % of payload area inside magnet circle of radius R
+  function circleOverlapPct(R, r, d) {
+    if (d >= R + r) return 0;
+    if (d <= Math.abs(R - r)) return (Math.min(R, r) * Math.min(R, r)) / (r * r) * 100;
+    const r2 = r * r, R2 = R * R;
+    const p1 = r2 * Math.acos(Math.max(-1, Math.min(1, (d * d + r2 - R2) / (2 * d * r))));
+    const p2 = R2 * Math.acos(Math.max(-1, Math.min(1, (d * d + R2 - r2) / (2 * d * R))));
+    const p3 = 0.5 * Math.sqrt(Math.max(0, (-d + r + R) * (d + r - R) * (d - r + R) * (d + r + R)));
+    return ((p1 + p2 - p3) / (Math.PI * r2)) * 100;
+  }
+
+  function evalSlotTarget(si) {
+    const mp = getMagnetParams();
+    const mpos = getSlotWorldPos(si);
+    const slotEmpty = !payloads.some(x => x.state === 'carried' && x.slot === si);
+    let best = null, bestOv = -1, bestH = Infinity;
+    for (const pl of payloads) {
+      if (pl.state !== 'ground') continue;
+      const dh = Math.hypot(pl.x - mpos.x, pl.z - mpos.z);
+      const ov = circleOverlapPct(mp.rad, pl.rad, dh);
+      if (ov > bestOv || (ov === bestOv && dh < bestH)) { bestOv = ov; bestH = dh; best = pl; }
+    }
+    if (!best) return null;
+    const dv = Math.abs(mpos.y - best.plateY);
+    const spd = Math.hypot(drone.vx, drone.vz);
+    const tiltOk = Math.abs(drone.roll) <= mp.maxTiltRad && Math.abs(drone.pitch) <= mp.maxTiltRad;
+    const inZone = inPickup(drone.x, drone.z);
+    const ovOk = bestOv >= mp.minOv;
+    const locked = inZone && slotEmpty && ovOk && dv <= mp.vh && spd <= mp.maxSpd && tiltOk;
+    return { slot: si, pl: best, dh: bestH, dv, ov: bestOv, ovOk, spd, tiltOk, inZone, slotEmpty, locked, mpos, mp };
+  }
+
+  function findMagnetTarget() {
+    // Prefer activeSlot if locked; otherwise check any empty slot locked
+    const act = evalSlotTarget(activeSlot);
+    if (act?.locked) return act;
+    let bestAny = act;
+    for (let i = 0; i < 6; i++) {
+      const t = evalSlotTarget(i);
+      if (t?.locked) return t;
+      if (t && t.slotEmpty && (!bestAny || !bestAny.slotEmpty || t.ov > bestAny.ov)) bestAny = t;
+    }
+    return bestAny;
+  }
+
+  function renderHexWidget() {
+    const svg = document.getElementById('hexSvg');
+    let html = `<circle cx="44" cy="44" r="28" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="2" stroke-dasharray="4 3"/>`;
+    html += `<polygon points="44,10 40,17 48,17" fill="#38bdf8" opacity="0.8"/>`; // nose arrow
+    SLOTS.forEach((sl, i) => {
+      const cx = 44 + sl.lx / SLOT_R * 28;
+      const cy = 44 + sl.lz / SLOT_R * 28;
+      const pl = payloads.find(x => x.state === 'carried' && x.slot === i);
+      const isAct = (i === activeSlot);
+      const fill = !pl ? '#1e293b' : pl.type === 'green' ? '#16a34a' : pl.type === 'red' ? '#dc2626' : pl.type === 'ball' ? '#e2e8f0' : '#64748b';
+      const stroke = isAct ? '#38bdf8' : 'rgba(255,255,255,0.35)';
+      html += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${isAct ? 10.5 : 8.5}" fill="${fill}" stroke="${stroke}" stroke-width="${isAct ? 2.6 : 1.2}"/>`;
+      html += `<text x="${cx.toFixed(1)}" y="${(cy + 3.5).toFixed(1)}" text-anchor="middle" font-size="9" font-weight="bold" font-family="monospace" fill="${pl && pl.type === 'ball' ? '#0f172a' : '#fff'}">${i + 1}</text>`;
+    });
+    svg.innerHTML = html;
+    const asn = document.getElementById('activeSlotNum');
+    if (asn) asn.textContent = activeSlot + 1;
+  }
+
+  function advanceActiveSlot() {
+    const next = DROP_ORDER.find(si => !payloads.some(pl => pl.state === 'carried' && pl.slot === si));
+    if (next !== undefined) activeSlot = next;
+    renderHexWidget();
+  }
+
+  function cycleSlot() {
+    activeSlot = (activeSlot + 1) % 6;
+    renderHexWidget();
+    showAlert(`Magnet aktif: EM#${activeSlot + 1}`, 'info', 0.9);
+  }
+
+  const inPickup = (x, z) => [PANTRY_P, ICM_P, OVEN_P].some(z0 => Math.abs(x - z0.x) <= 1.05 && Math.abs(z - z0.z) <= 1.05);
+  const inLaunch = (x, z) => x >= 5 && x <= 10 && z >= 5 && z <= 10;
+
+  function tryPickup() {
+    if (!inPickup(drone.x, drone.z)) return showAlert('Wajib di dalam Pickup Zone 2×2 m!', 'warn');
+    const t = findMagnetTarget();
+    if (!t) return;
+    if (!t.slotEmpty) return showAlert(`EM#${t.slot + 1} sudah terisi! Geser magnet yang kosong.`, 'warn');
+    if (!t.ovOk) return showAlert(`Baru ${Math.round(t.ov)}% di dalam buletan merah (wajib ≥${t.mp.minOv}%)!`, 'warn', 1.5);
+    if (t.dv > t.mp.vh) return showAlert(`Terlalu tinggi! Jarak vertikal ${(t.dv * 100).toFixed(0)} cm (maks ${(t.mp.vh * 100).toFixed(0)} cm).`, 'warn', 1.4);
+    if (t.spd > t.mp.maxSpd) return showAlert(`Terlalu cepat (${t.spd.toFixed(1)} m/s)! Hover lebih tenang.`, 'warn', 1.4);
+    if (!t.tiltOk) return showAlert('Drone terlalu miring (>18°) untuk mengait magnet!', 'warn', 1.4);
+
+    const best = t.pl;
+    if (best.type === 'ball' && ballPicked >= greenDep) return showAlert('Drop Green di kotak kuning SUGAR dulu untuk izin Bola!', 'error');
+    if (best.type === 'cube' && cubePicked >= redDep) return showAlert('Drop Red di kotak kuning FLOUR dulu untuk izin Cube!', 'error');
+    const p = getPhys();
+    if (massAndInertia(p).m + best.mass + p.mCar > 2.5) return showAlert('Melebihi batas MTOW 2.5 kg!', 'error');
+
+    best.state = 'carried'; best.slot = t.slot; best.scored = false; best.clamped = false; best.wobble = 0;
+    best.sx = 0; best.sz = 0; best.svx = 0; best.svz = 0;
+    if (best.type === 'ball') ballPicked++; if (best.type === 'cube') cubePicked++;
+    showAlert(`KLAK! ${best.type.toUpperCase()} (${Math.round(t.ov)}%) → EM#${t.slot + 1}`, 'success', 1.3);
+    advanceActiveSlot();
+  }
+
+  function releaseAllOnImpact(impactSpd) {
+    let droppedCount = 0;
+    for (const pl of payloads) {
+      if (pl.state === 'carried') {
+        pl.state = 'falling'; pl.slot = -1;
+        pl.vx = drone.vx * 0.5 + (Math.random() - 0.5) * impactSpd * 0.7;
+        pl.vy = Math.max(0.2, drone.vy * 0.4) + Math.random() * 0.4;
+        pl.vz = drone.vz * 0.5 + (Math.random() - 0.5) * impactSpd * 0.7;
+        pl.sx = 0; pl.sz = 0; pl.svx = 0; pl.svz = 0;
+        droppedCount++;
+      }
+    }
+    if (droppedCount > 0) {
+      renderHexWidget();
+      showAlert(`TABRAKAN KERAS (${impactSpd.toFixed(1)} m/s)! ${droppedCount} payload lepas dari magnet!`, 'error', 2.4);
+    }
+  }
+
+  function tryDrop() {
+    if (drone.onGround || drone.y < 0.22) return showAlert('INVALID! Pasal 3.3.5: drop wajib di udara!', 'error');
+    const slot = DROP_ORDER.find(si => payloads.some(pl => pl.state === 'carried' && pl.slot === si));
+    if (slot === undefined) return showAlert('Semua magnet kosong.', 'info', 1.0);
+    const pl = payloads.find(x => x.state === 'carried' && x.slot === slot);
+    pl.state = 'falling'; pl.slot = -1;
+    pl.vx = drone.vx * 0.94; pl.vy = drone.vy - 0.12; pl.vz = drone.vz * 0.94;
+    activeSlot = slot;
+    renderHexWidget();
+    showAlert(`EM#${slot + 1} OFF → ${pl.type.toUpperCase()} jatuh!`, 'info', 1.1);
+  }
+
+  function evalLand(pl) {
+    if (pl.type === 'green' && Math.abs(pl.x - ICM_D.x) <= 0.7 && Math.abs(pl.z - ICM_D.z) <= 0.7 && !pl.scored) {
+      pl.scored = true; score += 1; greenDep++; showAlert('Green masuk kotak SUGAR! +1 pt (+1 izin Bola)', 'success');
+    } else if (pl.type === 'red' && Math.abs(pl.x - OVEN_D.x) <= 0.7 && Math.abs(pl.z - OVEN_D.z) <= 0.7 && !pl.scored) {
+      pl.scored = true; score += 1; redDep++; showAlert('Red masuk kotak FLOUR! +1 pt (+1 izin Cube)', 'success');
+    } else if ((pl.type === 'ball' || pl.type === 'cube') && SERVING_BOXES.some(b => Math.abs(pl.x - b.x) <= 0.35 && Math.abs(pl.z - b.z) <= 0.35) && !pl.scored) {
+      pl.scored = true; score += 2; showAlert(`${pl.type.toUpperCase()} masuk Serving Counter! +2 pt`, 'success');
+    }
+  }
+
+  function getPhys() {
+    return {
+      m0: Math.max(0.5, Number(document.getElementById('pMass').value) || 1.65),
+      tMot: Math.max(4, Number(document.getElementById('pMotorT').value) || 10),
+      mCar: Math.max(0, Number(document.getElementById('pCarrier').value) || 0) / 1000,
+    };
+  }
+  function massAndInertia(p) {
+    let m = p.m0, mx = 0, mz = 0, Ixx = 0.018, Iyy = 0.032, Izz = 0.018;
+    for (const pl of payloads) if (pl.state === 'carried' && pl.slot >= 0) {
+      const pm = pl.mass + p.mCar, sl = SLOTS[pl.slot];
+      m += pm; mx += pm * sl.lx; mz += pm * sl.lz;
+      Ixx += pm * sl.lz * sl.lz; Izz += pm * sl.lx * sl.lx; Iyy += pm * (sl.lx * sl.lx + sl.lz * sl.lz);
+    }
+    return { m, cogX: mx / m, cogZ: mz / m, Ixx, Iyy, Izz };
+  }
+
+  // --- Controls & Preserved RC Calibration (same storage key!) ---
+  const keys = new Set();
+  window.addEventListener('keydown', e => {
+    if (['INPUT', 'SELECT'].includes(e.target.tagName)) return;
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+    if (!keys.has(e.code)) {
+      if (e.code === 'KeyE') tryPickup();
+      if (e.code === 'KeyC') cycleSlot();
+      if (e.code === 'Space') tryDrop();
+      if (e.code === 'KeyT') toggleTilt();
+      if (e.code === 'KeyZ') cycleAltPreset();
+      if (e.code === 'KeyR') toggleArm();
+      if (e.code === 'KeyM') toggleFlightMode();
+      if (e.code === 'KeyF') toggleFullscreen();
+    }
+    keys.add(e.code);
+  });
+  window.addEventListener('keyup', e => keys.delete(e.code));
+
+  const RC_STORE_KEY = 'safmc2027_rc_cfg_v2';
+  const rcCfg = { axRoll: 0, invRoll: false, axPitch: 1, invPitch: true, axThr: 2, invThr: false, axYaw: 3, invYaw: false, invAlt: false, deadzone: 0.05, expo: 0.25, swPickup: { kind: 'btn', index: 0 }, swDrop: { kind: 'btn', index: 1 }, swTilt: { kind: 'none', index: 0 }, swAlt: { kind: 'none', index: 0 } };
+  try { const s = JSON.parse(localStorage.getItem(RC_STORE_KEY) || 'null'); if (s) Object.assign(rcCfg, s); } catch {}
+  const saveRcCfg = () => { try { localStorage.setItem(RC_STORE_KEY, JSON.stringify(rcCfg)); } catch {} };
+
+  let prevBtns = [], prevAxes = [], lastSwAltMode = null, stickCmd = { roll: 0, pitch: 0, yaw: 0, thr: 0, usingRC: false };
+  let axisCount = 0, detectTarget = null, detectBaseline = null, detectSwTarget = null, detectSwBaseAxes = null, detectSwBaseBtns = null, wizardQueue = [];
+
+  const fmtSw = sw => (!sw || sw.kind === 'none') ? 'Tidak diset' : (sw.kind === 'btn' ? `Btn ${sw.index}` : `Axis ${sw.index} (SW)`);
+  const updateSwLabels = () => { document.getElementById('lblSwPickup').textContent = fmtSw(rcCfg.swPickup); document.getElementById('lblSwDrop').textContent = fmtSw(rcCfg.swDrop); document.getElementById('lblSwTilt').textContent = fmtSw(rcCfg.swTilt); document.getElementById('lblSwAlt').textContent = fmtSw(rcCfg.swAlt); };
+  updateSwLabels();
+
+  function syncAxisSelects(count = 16) {
+    if (count === axisCount && document.getElementById('axRoll').options.length === count) return;
+    axisCount = count;
+    ['Roll', 'Pitch', 'Thr', 'Yaw'].forEach(k => {
+      const sel = document.getElementById('ax' + k); sel.innerHTML = '';
+      for (let i = 0; i < count; i++) { const o = document.createElement('option'); o.value = i; o.textContent = `Axis ${i}`; sel.appendChild(o); }
+      sel.value = Math.min(count - 1, rcCfg['ax' + k]);
+      document.getElementById('inv' + k).checked = !!rcCfg['inv' + k];
+    });
+  }
+  syncAxisSelects(16);
+
+  function getGp() { try { for (const p of navigator.getGamepads?.() || []) if (p && p.connected) return p; } catch {} return null; }
+  function startDetect(k) { const gp = getGp(); if (!gp) return document.getElementById('detectStatus').textContent = 'Remote belum konek!'; detectSwTarget = null; detectTarget = k; detectBaseline = [...gp.axes]; document.getElementById('detectStatus').textContent = `Gerakkan stik ${k}...`; }
+  function startDetectSw(k) { const gp = getGp(); if (!gp) return document.getElementById('detectStatus').textContent = 'Remote belum konek!'; detectTarget = null; detectSwTarget = k; detectSwBaseAxes = [...gp.axes]; detectSwBaseBtns = gp.buttons.map(b => !!b.pressed); document.getElementById('detectStatus').textContent = `Flip switch ${k}...`; }
+
+  document.querySelectorAll('.detect-btn').forEach(b => b.addEventListener('click', () => { wizardQueue = []; startDetect(b.dataset.detect); }));
+  document.querySelectorAll('.detect-sw-btn').forEach(b => b.addEventListener('click', () => startDetectSw(b.dataset.detectSw)));
+  document.getElementById('btnAutoWizard').addEventListener('click', () => { wizardQueue = ['Pitch', 'Thr', 'Yaw']; startDetect('Roll'); });
+  ['axRoll', 'axPitch', 'axThr', 'axYaw'].forEach(id => document.getElementById(id).addEventListener('change', e => { rcCfg[id] = Number(e.target.value); saveRcCfg(); }));
+  ['invRoll', 'invPitch', 'invThr', 'invYaw', 'invAlt'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.checked = !!rcCfg[id];
+    el.addEventListener('change', e => { rcCfg[id] = e.target.checked; lastSwAltMode = null; saveRcCfg(); });
+  });
+  document.getElementById('rcDeadzone').value = rcCfg.deadzone; document.getElementById('rcExpo').value = rcCfg.expo;
+  document.getElementById('rcDeadzone').addEventListener('input', e => { rcCfg.deadzone = Number(e.target.value) || 0; saveRcCfg(); });
+  document.getElementById('rcExpo').addEventListener('input', e => { rcCfg.expo = Number(e.target.value) || 0; saveRcCfg(); });
+  document.getElementById('btnPresetEdge').addEventListener('click', () => { Object.assign(rcCfg, { axRoll: 0, axPitch: 1, axThr: 2, axYaw: 3, invRoll: false, invPitch: true, invThr: false, invYaw: false }); ['Roll', 'Pitch', 'Thr', 'Yaw'].forEach(k => { document.getElementById('ax' + k).value = rcCfg['ax' + k]; document.getElementById('inv' + k).checked = rcCfg['inv' + k]; }); saveRcCfg(); });
+  document.getElementById('btnPresetXbox').addEventListener('click', () => { Object.assign(rcCfg, { axYaw: 0, axThr: 1, axRoll: 2, axPitch: 3, invThr: true, invPitch: true, invRoll: false, invYaw: false }); ['Roll', 'Pitch', 'Thr', 'Yaw'].forEach(k => { document.getElementById('ax' + k).value = rcCfg['ax' + k]; document.getElementById('inv' + k).checked = rcCfg['inv' + k]; }); saveRcCfg(); });
+
+  const dzExpo = v => { if (Math.abs(v) < rcCfg.deadzone) return 0; const s = Math.sign(v), n = (Math.abs(v) - rcCfg.deadzone) / (1 - rcCfg.deadzone); return s * (n * (1 - rcCfg.expo) + n * n * n * rcCfg.expo); };
+  const readSw = (gp, sw) => (!sw || sw.kind === 'none') ? { cur: false, prev: false } : (sw.kind === 'btn' ? { cur: !!gp.buttons[sw.index]?.pressed, prev: !!prevBtns[sw.index] } : { cur: (gp.axes[sw.index] ?? -1) > 0.3, prev: (prevAxes[sw.index] ?? (gp.axes[sw.index] ?? -1)) > 0.3 });
+
+  function pollInput() {
+    const altHold = document.getElementById('chkAltHold').checked, gp = getGp();
+    let roll = 0, pitch = 0, yaw = 0, thr = 0, usingRC = false;
+    const badge = document.getElementById('rcBadge');
+    if (gp) {
+      usingRC = true;
+      if (gp.axes.length > 0 && axisCount !== gp.axes.length) syncAxisSelects(gp.axes.length);
+      badge.textContent = `RC: ${gp.id.slice(0, 16)}`; badge.style.color = '#4ade80'; badge.style.borderColor = '#16a34a';
+      if (detectTarget && detectBaseline) {
+        let bi = -1, bd = 0.35;
+        for (let i = 0; i < gp.axes.length; i++) { const d = Math.abs((gp.axes[i] ?? 0) - (detectBaseline[i] ?? 0)); if (d > bd) { bd = d; bi = i; } }
+        if (bi >= 0) {
+          rcCfg['ax' + detectTarget] = bi; document.getElementById('ax' + detectTarget).value = bi; saveRcCfg();
+          const done = detectTarget; detectTarget = null; detectBaseline = null;
+          if (wizardQueue.length) { const nxt = wizardQueue.shift(); setTimeout(() => startDetect(nxt), 420); }
+          else document.getElementById('detectStatus').textContent = `✅ ${done} → A${bi}`;
+        }
+      }
+      if (detectSwTarget && detectSwBaseAxes && detectSwBaseBtns) {
+        let f = null;
+        for (let i = 0; i < gp.buttons.length; i++) if (!!gp.buttons[i]?.pressed && !detectSwBaseBtns[i]) { f = { kind: 'btn', index: i }; break; }
+        if (!f) { let bi = -1, bd = 0.45; for (let i = 0; i < gp.axes.length; i++) { const d = Math.abs((gp.axes[i] ?? 0) - (detectSwBaseAxes[i] ?? 0)); if (d > bd) { bd = d; bi = i; } } if (bi >= 0) f = { kind: 'axis', index: bi }; }
+        if (f) { rcCfg[detectSwTarget] = f; saveRcCfg(); updateSwLabels(); const d = detectSwTarget; detectSwTarget = null; detectSwBaseAxes = null; detectSwBaseBtns = null; document.getElementById('detectStatus').textContent = `✅ ${d} → ${fmtSw(f)}`; }
+      }
+      const ax = (i, inv) => inv ? -(gp.axes[i] ?? 0) : (gp.axes[i] ?? 0);
+      roll = dzExpo(ax(rcCfg.axRoll, rcCfg.invRoll)); pitch = dzExpo(ax(rcCfg.axPitch, rcCfg.invPitch)); yaw = dzExpo(ax(rcCfg.axYaw, rcCfg.invYaw));
+      const tr = ax(rcCfg.axThr, rcCfg.invThr);
+      thr = altHold ? dzExpo(tr) : Math.max(0, Math.min(1, (tr + 1) * 0.5));
+      if (!detectSwTarget) {
+        const sp = readSw(gp, rcCfg.swPickup); if (sp.cur && !sp.prev) tryPickup();
+        const sd = readSw(gp, rcCfg.swDrop); if (sd.cur && !sd.prev) tryDrop();
+        if (rcCfg.swTilt?.kind !== 'none') { const st = readSw(gp, rcCfg.swTilt); if (st.cur !== st.prev) { drone.camTilt = st.cur ? 88 : 20; document.getElementById('rngTilt').value = drone.camTilt; document.getElementById('tiltVal').textContent = drone.camTilt + '°'; } }
+        if (rcCfg.swAlt?.kind === 'axis') {
+          let av = gp.axes[rcCfg.swAlt.index] ?? -1;
+          if (rcCfg.invAlt) av = -av;
+          // 3-position switch: -1 = manual, 0 = 1.00 m, +1 = 0.15 m
+          const desired = av < -0.35 ? 'manual' : av > 0.35 ? '0.15' : '1.00';
+          if (desired !== lastSwAltMode) {
+            lastSwAltMode = desired;
+            setAltPreset(desired);
+          }
+        } else if (rcCfg.swAlt?.kind === 'btn') {
+          const sa = readSw(gp, rcCfg.swAlt);
+          if (sa.cur && !sa.prev) cycleAltPreset();
+        }
+      }
+      prevBtns = gp.buttons.map(b => !!b.pressed); prevAxes = [...gp.axes];
+      if (!document.getElementById('rcModal').classList.contains('hidden')) {
+        const btns = gp.buttons.map((b, i) => b.pressed ? 'B' + i : null).filter(Boolean).join(', ') || 'none';
+        document.getElementById('rcRawAxes').innerHTML = `<div class="text-slate-400 pb-1 mb-1 border-b border-white/10">Btn ON: <strong class="text-white">${btns}</strong></div>` +
+          gp.axes.map((v, i) => {
+            const lbl = [rcCfg.axRoll === i ? 'ROLL' : '', rcCfg.axPitch === i ? 'PITCH' : '', rcCfg.axThr === i ? 'THR' : '', rcCfg.axYaw === i ? 'YAW' : '', (rcCfg.swPickup?.kind === 'axis' && rcCfg.swPickup.index === i) ? 'SW:AMBIL' : '', (rcCfg.swDrop?.kind === 'axis' && rcCfg.swDrop.index === i) ? 'SW:DROP' : '', (rcCfg.swTilt?.kind === 'axis' && rcCfg.swTilt.index === i) ? 'SW:TILT' : '', (rcCfg.swAlt?.kind === 'axis' && rcCfg.swAlt.index === i) ? 'SW:ALT' : ''].filter(Boolean).join('/');
+            return `<div class="flex items-center gap-2"><span class="w-24 shrink-0 ${lbl ? 'text-emerald-400 font-bold' : 'text-slate-400'}">A${i}${lbl ? ' ' + lbl : ''}</span><div class="flex-1 h-2 rounded bg-white/10 overflow-hidden"><div class="h-full ${lbl ? 'bg-emerald-400' : 'bg-sky-400'}" style="width:${Math.round((v + 1) * 50)}%"></div></div><span class="w-11 text-right">${v.toFixed(2)}</span></div>`;
+          }).join('');
+      }
+    } else { badge.textContent = 'Keyboard'; badge.style.color = '#cbd5e1'; badge.style.borderColor = 'rgba(255,255,255,0.15)'; }
+    const kbP = (keys.has('ArrowUp') ? 1 : 0) - (keys.has('ArrowDown') ? 1 : 0), kbR = (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0), kbY = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0), kbT = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
+    if (kbP || kbR || kbY || kbT) { usingRC = false; pitch = kbP * 0.8; roll = kbR * 0.8; yaw = kbY * 0.85; thr = altHold ? kbT * 0.85 : (kbT > 0 ? 0.78 : kbT < 0 ? 0.25 : 0.64); }
+    else if (!gp && !altHold) thr = 0;
+    stickCmd = { roll, pitch, yaw, thr, usingRC };
+    document.getElementById('inputSrc').textContent = usingRC ? 'Remote RC' : 'Keyboard';
+  }
+
+  function toggleArm() {
+    drone.armed = !drone.armed;
+    if (!drone.armed) { drone.motors = [0, 0, 0, 0]; drone.pidInt = [0, 0, 0]; }
+    const b = document.getElementById('btnArm'), h = document.getElementById('hudArm');
+    b.textContent = drone.armed ? 'DISARM (R)' : 'ARM (R)';
+    b.className = 'px-2.5 py-1 rounded-lg font-semibold text-white ' + (drone.armed ? 'bg-red-600 hover:bg-red-500' : 'bg-emerald-600 hover:bg-emerald-500');
+    h.textContent = drone.armed ? 'ARMED' : 'DISARMED';
+    h.className = 'px-1.5 py-0.2 rounded text-[10px] font-bold ' + (drone.armed ? 'bg-emerald-500/25 text-emerald-300' : 'bg-red-500/25 text-red-300');
+  }
+  function setAltPreset(mode) {
+    drone.altPreset = mode;
+    const btn = document.getElementById('btnAltPreset');
+    if (mode === '0.15') {
+      btn.textContent = 'ALT: 0.15m (Z)';
+      btn.className = 'px-2 py-1 rounded-lg font-semibold bg-emerald-500 text-slate-950 hover:bg-emerald-400';
+      showAlert('Rangefinder Lock → Target 0.15 m (Pickup)', 'success', 1.2);
+    } else if (mode === '1.00') {
+      btn.textContent = 'ALT: 1.00m (Z)';
+      btn.className = 'px-2 py-1 rounded-lg font-semibold bg-sky-500 text-white hover:bg-sky-400';
+      showAlert('Rangefinder Lock → Target 1.00 m (Cruise)', 'info', 1.2);
+    } else {
+      btn.textContent = 'ALT: MAN (Z)';
+      btn.className = 'px-2 py-1 rounded-lg font-semibold bg-white/10 border border-white/20 text-slate-200 hover:bg-white/20';
+      showAlert('Altitude Preset: MANUAL', 'info', 1.0);
+    }
+  }
+  function cycleAltPreset() {
+    setAltPreset(drone.altPreset === 'manual' ? '1.00' : drone.altPreset === '1.00' ? '0.15' : 'manual');
+  }
+  function toggleFlightMode() { drone.mode = drone.mode === 'ANGLE' ? 'ACRO' : 'ANGLE'; document.getElementById('btnFlightMode').textContent = `${drone.mode} (M)`; showAlert(`Flight Mode: ${drone.mode}`, 'info', 1.1); }
+  function toggleTilt() { drone.camTilt = drone.camTilt > 50 ? 20 : 88; document.getElementById('rngTilt').value = drone.camTilt; document.getElementById('tiltVal').textContent = drone.camTilt + '°'; }
+  function toggleFullscreen() {
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
+    else document.exitFullscreen?.().catch(() => {});
+  }
+  function resetAll() {
+    Object.assign(drone, { x: 7.5, y: 0.08, z: 7.5, vx: 0, vy: 0, vz: 0, prevVx: 0, prevVz: 0, roll: 0, pitch: 0, yaw: 0, p: 0, q: 0, r: 0, motors: [0, 0, 0, 0], pidInt: [0, 0, 0], prevErr: [0, 0, 0], onGround: true, armed: true, batV: 16.8, mah: 0 });
+    setAltPreset('manual');
+    tripCount = 0; lastSideSouth = true; greenDep = 0; redDep = 0; ballPicked = 0; cubePicked = 0; score = 0;
+    timerStarted = false; timerSec = 0; timerExpired = false; activeSlot = 0;
+    initPayloads(); renderHexWidget(); showAlert('Reset selesai — timer mulai saat takeoff!', 'info', 1.6);
+  }
+
+  // --- Standard 6-DoF Quad-X Physics Step (240 Hz) ---
+  function physicsStep(dt) {
+    simClock += dt;
+    const cfg = getPhys(), { m, cogX, cogZ, Ixx, Iyy, Izz } = massAndInertia(cfg);
+    const altHold = document.getElementById('chkAltHold').checked, armL = 0.24, kQ = 0.08;
+    const heldCount = payloads.filter(x => x.state === 'carried').length;
+    let totalThrustNow = 0;
+
+    if (drone.armed) {
+      let pSp, qSp;
+      if (drone.mode === 'ANGLE') {
+        const maxA = (28 * Math.PI) / 180;
+        pSp = Math.max(-4.5, Math.min(4.5, (stickCmd.roll * maxA - drone.roll) * 6.5));
+        qSp = Math.max(-4.5, Math.min(4.5, (stickCmd.pitch * maxA - drone.pitch) * 6.5));
+      } else { const mr = (360 * Math.PI) / 180; pSp = stickCmd.roll * mr; qSp = stickCmd.pitch * mr; }
+      const rSp = stickCmd.yaw * 2.4, err = [pSp - drone.p, qSp - drone.q, rSp - drone.r];
+      // Clean derivative-on-measurement PID (zero 1/dt kick!) + safe I-term clamp
+      const kp = [0.18, 0.18, 0.24], ki = [0.14, 0.14, 0.06], kdRate = [0.012, 0.012, 0.0];
+      const rates = [drone.p, drone.q, drone.r];
+      const u = [0, 0, 0];
+      for (let i = 0; i < 3; i++) {
+        if (drone.onGround) drone.pidInt[i] *= 0.85;
+        else drone.pidInt[i] = Math.max(-0.45, Math.min(0.45, drone.pidInt[i] + err[i] * dt));
+        u[i] = kp[i] * err[i] + ki[i] * drone.pidInt[i] - kdRate[i] * rates[i];
+      }
+      // Vertical Thrust: ArduPilot 3-pos Preset (-1 Manual, 0 = 1.00m, +1 = 0.15m)
+      let thrBase;
+      if (drone.altPreset !== 'manual') {
+        const tgtAlt = (drone.altPreset === '0.15' ? 0.15 : 1.00) + 0.08; // +0.08 floor offset
+        const zErr = tgtAlt - drone.y;
+        const vzSp = Math.max(-1.4, Math.min(1.4, zErr * 2.6));
+        const cosT = Math.max(0.60, Math.cos(drone.roll) * Math.cos(drone.pitch));
+        const tc = (m * G) / cosT + (vzSp - drone.vy) * (m * 8.0);
+        thrBase = Math.sqrt(Math.max(0, Math.min(1, tc / (4 * cfg.tMot))));
+      } else if (altHold) {
+        const cosT = Math.max(0.55, Math.cos(drone.roll) * Math.cos(drone.pitch));
+        const tc = (m * G) / cosT + (stickCmd.thr * 2.6 - drone.vy) * (m * 7.8);
+        thrBase = Math.sqrt(Math.max(0, Math.min(1, tc / (4 * cfg.tMot))));
+        if (drone.onGround && stickCmd.thr <= 0.01) thrBase = 0.05;
+      } else thrBase = Math.sqrt(Math.max(0, Math.min(1, stickCmd.thr)));
+      const [uR, uP, uY] = u;
+      let cmd = [thrBase + uP - uR + uY, thrBase - uP - uR - uY, thrBase + uP + uR - uY, thrBase - uP + uR + uY];
+      // Betaflight-style mixer desaturation (preserves attitude control at high/low throttle!)
+      const maxC = Math.max(...cmd), minC = Math.min(...cmd);
+      if (maxC > 1.0) cmd = cmd.map(v => v - (maxC - 1.0));
+      if (minC < 0.04) cmd = cmd.map(v => v + (0.04 - minC));
+      for (let i = 0; i < 4; i++) { const tg = Math.max(0.03, Math.min(1, cmd[i])); drone.motors[i] += (tg - drone.motors[i]) * Math.min(1, dt / 0.038); }
+      const alt = Math.max(0.10, drone.y - 0.06), ge = Math.min(1.26, 1 / Math.max(0.79, 1 - Math.pow(0.15 / (4 * alt), 2)));
+      const Ti = drone.motors.map(w => cfg.tMot * w * w * ge), Ttot = Ti[0] + Ti[1] + Ti[2] + Ti[3];
+      totalThrustNow = Ttot;
+      // Propwash wobble when descending fast into own rotor wake!
+      let propWobbleR = 0, propWobbleP = 0;
+      if (!drone.onGround && drone.vy < -0.75) {
+        const pw = Math.min(1, (-drone.vy - 0.75) / 1.5) * (Ttot / 30);
+        propWobbleR = (Math.sin(simClock * 23.0) + 0.5 * Math.sin(simClock * 37.0)) * 0.12 * pw;
+        propWobbleP = (Math.cos(simClock * 19.0) + 0.5 * Math.sin(simClock * 41.0)) * 0.12 * pw;
+      }
+      // Smooth realistic CoG torque (disabled on landing skids & gentle near floor!)
+      const cogScale = drone.onGround ? 0.0 : Math.min(0.35, Math.max(0, (drone.y - 0.12) * 0.8));
+      let swMx = 0, swMz = 0;
+      for (const pl of payloads) if (pl.state === 'carried') { const pm = pl.mass + cfg.mCar; swMx += pm * pl.sx; swMz += pm * pl.sz; }
+      const tauR = ((Ti[2] + Ti[3]) - (Ti[0] + Ti[1])) * armL + m * G * (cogX + swMx / m) * cogScale + propWobbleR;
+      const tauP = ((Ti[0] + Ti[2]) - (Ti[1] + Ti[3])) * armL - m * G * (cogZ + swMz / m) * cogScale + propWobbleP;
+      const tauY = ((Ti[0] + Ti[3]) - (Ti[1] + Ti[2])) * (kQ * 1.4);
+      drone.p += (tauR / Izz - 0.8 * drone.p) * dt; drone.q += (tauP / Ixx - 0.8 * drone.q) * dt; drone.r += (tauY / Iyy - 1.1 * drone.r) * dt;
+      drone.roll = Math.max(-1.2, Math.min(1.2, drone.roll + drone.p * dt)); drone.pitch = Math.max(-1.2, Math.min(1.2, drone.pitch + drone.q * dt)); drone.yaw += drone.r * dt;
+      const sR = Math.sin(drone.roll), cR = Math.cos(drone.roll), sP = Math.sin(drone.pitch), cP = Math.cos(drone.pitch), sY = Math.sin(drone.yaw), cY = Math.cos(drone.yaw);
+      const txL = Ttot * sR, tzL = -Ttot * sP * cR, ty = Ttot * cP * cR;
+      const fxT = txL * cY - tzL * sY, fzT = txL * sY + tzL * cY;
+      const spd = Math.hypot(drone.vx, drone.vy, drone.vz), drag = 0.5 * RHO * 0.34 * spd;
+      drone.vx += ((fxT - drag * drone.vx - 0.85 * drone.vx) / m) * dt;
+      drone.vy += ((ty - m * G - drag * drone.vy - 0.45 * drone.vy) / m) * dt;
+      drone.vz += ((fzT - drag * drone.vz - 0.85 * drone.vz) / m) * dt;
+      // Add ~0.25 A current draw per energized/holding electromagnet!
+      drone.currentA = Ti.reduce((s, ti) => s + Math.pow(ti / 9.81, 1.5) * 4.5, 0.8) + (heldCount + 1) * 0.25;
+      drone.mah += drone.currentA * (dt / 3.6);
+      drone.batV = Math.max(13.2, (16.8 - Math.min(2.8, (drone.mah / 1500) * 2.4)) - drone.currentA * 0.042);
+    } else { drone.vy -= G * dt; drone.vx *= 0.985; drone.vz *= 0.985; drone.currentA = 0.3; }
+
+    const axDrone = Math.max(-10, Math.min(10, (drone.vx - drone.prevVx) / dt));
+    const azDrone = Math.max(-10, Math.min(10, (drone.vz - drone.prevVz) / dt));
+    drone.prevVx = drone.vx; drone.prevVz = drone.vz;
+
+    drone.x += drone.vx * dt; drone.y += drone.vy * dt; drone.z += drone.vz * dt;
+    if (drone.y <= 0.08) {
+      const imp = Math.abs(drone.vy);
+      if (imp > 2.0) releaseAllOnImpact(imp);
+      drone.y = 0.08; drone.vy = drone.vy < -0.5 ? -drone.vy * 0.14 : 0; drone.vx *= 0.84; drone.vz *= 0.84; drone.roll *= 0.8; drone.pitch *= 0.8; drone.p *= 0.5; drone.q *= 0.5; drone.onGround = true;
+      if (!inLaunch(drone.x, drone.z) && !inPickup(drone.x, drone.z) && alertTimer <= 0.15) showAlert('Pasal 3.3.3 #4: dilarang sentuh lantai di luar Launchpad/Pickup!', 'warn', 1.3);
+    } else drone.onGround = false;
+
+    // Auto-start 15:00 Mission Timer on FIRST takeoff!
+    if (!timerStarted && !drone.onGround && drone.y > 0.15) {
+      timerStarted = true;
+      showAlert('TAKEOFF! Timer misi 15:00 dimulai.', 'info', 1.6);
+    }
+    if (timerStarted && !timerExpired) {
+      timerSec += dt;
+      if (timerSec >= 900) { timerSec = 900; timerExpired = true; showAlert('WAKTU HABIS (15:00)!', 'error', 5.0); }
+    }
+
+    const dr = 0.42;
+    if (drone.y > NET_H - 0.18) { drone.y = NET_H - 0.18; drone.vy = Math.min(0, -drone.vy * 0.2); }
+    if (drone.x < -10 + dr) { const sp = Math.abs(drone.vx); drone.x = -10 + dr; drone.vx = sp * 0.25; if (sp > 2.0) releaseAllOnImpact(sp); }
+    if (drone.x > 10 - dr) { const sp = Math.abs(drone.vx); drone.x = 10 - dr; drone.vx = -sp * 0.25; if (sp > 2.0) releaseAllOnImpact(sp); }
+    if (drone.z < -10 + dr) { const sp = Math.abs(drone.vz); drone.z = -10 + dr; drone.vz = sp * 0.25; if (sp > 2.0) releaseAllOnImpact(sp); }
+    if (drone.z > 10 - dr) { const sp = Math.abs(drone.vz); drone.z = 10 - dr; drone.vz = -sp * 0.25; if (sp > 2.0) releaseAllOnImpact(sp); }
+    for (const w of WALLS) {
+      const hw = w.w / 2 + dr, hd = w.d / 2 + dr, dx = drone.x - w.x, dz = drone.z - w.z;
+      if (Math.abs(dx) < hw && Math.abs(dz) < hd) {
+        if (drone.y > w.h) { if (alertTimer <= 0.15) showAlert('PELANGGARAN Pasal 3.3.3 #5: Dilarang terbang di atas tembok!', 'error', 1.4); }
+        else {
+          const ox = hw - Math.abs(dx), oz = hd - Math.abs(dz);
+          if (ox < oz) { const sp = Math.abs(drone.vx); drone.x += Math.sign(dx) * ox; drone.vx *= -0.25; if (sp > 1.8) releaseAllOnImpact(sp); }
+          else { const sp = Math.abs(drone.vz); drone.z += Math.sign(dz) * oz; drone.vz *= -0.25; if (sp > 1.8) releaseAllOnImpact(sp); }
+        }
+      }
+    }
+    const nowSouth = drone.z >= 5.0;
+    if (lastSideSouth && !nowSouth) { tripCount++; showAlert(tripCount <= 6 ? `Keluar Pantry → TRIP ${tripCount}/6` : `TRIP ${tripCount}/6 — MELEBIHI BATAS!`, tripCount <= 6 ? 'info' : 'error', 1.8); }
+    lastSideSouth = nowSouth;
+
+    // Update payloads: pendulum swing (carried) + GSE clamp + downwash + kesenggol collisions
+    const cY = Math.cos(drone.yaw), sY = Math.sin(drone.yaw);
+    const useClamp = !!document.getElementById('chkClamp')?.checked;
+    const clampBreakSpd = Math.max(0.15, Number(document.getElementById('pClampBreak')?.value) || 0.45);
+    const dwStrength = (drone.armed && drone.y < 1.85) ? (totalThrustNow / 20) * Math.exp(-Math.max(0, drone.y - 0.12) / 0.85) : 0;
+    const droneBottomY = drone.y - 0.054;
+    const ringWorld = SLOTS.map(sl => ({ x: drone.x + sl.lx * cY - sl.lz * sY, z: drone.z + sl.lx * sY + sl.lz * cY }));
+
+    const bounceWalls = (pl) => {
+      const pr = pl.rad;
+      if (pl.x < -10 + pr) { pl.x = -10 + pr; pl.vx = Math.abs(pl.vx) * 0.45; }
+      if (pl.x > 10 - pr) { pl.x = 10 - pr; pl.vx = -Math.abs(pl.vx) * 0.45; }
+      if (pl.z < -10 + pr) { pl.z = -10 + pr; pl.vz = Math.abs(pl.vz) * 0.45; }
+      if (pl.z > 10 - pr) { pl.z = 10 - pr; pl.vz = -Math.abs(pl.vz) * 0.45; }
+      for (const w of WALLS) {
+        const hw = w.w / 2 + pr, hd = w.d / 2 + pr, dx = pl.x - w.x, dz = pl.z - w.z;
+        if (Math.abs(dx) < hw && Math.abs(dz) < hd) {
+          const ox = hw - Math.abs(dx), oz = hd - Math.abs(dz);
+          if (ox < oz) { pl.x += Math.sign(dx || 1) * ox; pl.vx *= -0.45; }
+          else { pl.z += Math.sign(dz || 1) * oz; pl.vz *= -0.45; }
+        }
+      }
+    };
+
+    const spawnBumpFx = (pl, nx, nz, hard) => {
+      pl.wobble = Math.max(pl.wobble, hard ? 1.0 : 0.6);
+      pl.wobDirX = nx; pl.wobDirZ = nz;
+      pl.bumpCd = 0.20;
+      bumpRings.push({ x: pl.x, y: pl.plateY * 0.55, z: pl.z, age: 0, dur: hard ? 0.55 : 0.36, hard });
+      if (bumpRings.length > 16) bumpRings.shift();
+      shakeTimer = Math.max(shakeTimer, hard ? 0.20 : 0.11);
+      shakeAmp = Math.max(shakeAmp, hard ? 0.055 : 0.022);
+    };
+
+    for (const pl of payloads) {
+      if (pl.bumpCd > 0) pl.bumpCd = Math.max(0, pl.bumpCd - dt);
+      if (pl.wobble > 0) {
+        pl.wobPhase += dt * 36;
+        pl.wobble = Math.max(0, pl.wobble - dt * 2.6);
+      }
+      if (pl.state === 'carried' && pl.slot >= 0) {
+        // Spring-damper pendulum driven by clamped drone horizontal acceleration (-ax, -az)
+        const kPend = 46.0, cPend = 5.5;
+        pl.svx += (-axDrone * 0.25 - kPend * pl.sx - cPend * pl.svx) * dt;
+        pl.svz += (-azDrone * 0.25 - kPend * pl.sz - cPend * pl.svz) * dt;
+        pl.sx = Math.max(-0.10, Math.min(0.10, pl.sx + pl.svx * dt));
+        pl.sz = Math.max(-0.10, Math.min(0.10, pl.sz + pl.svz * dt));
+        const sl = SLOTS[pl.slot];
+        pl.x = drone.x + sl.lx * cY - sl.lz * sY + pl.sx;
+        pl.z = drone.z + sl.lx * sY + sl.lz * cY + pl.sz;
+        pl.y = Math.max(0.004, drone.y - 0.12);
+      } else {
+        const isHeldByClamp = useClamp && pl.clamped && pl.state === 'ground';
+
+        // 1) Drone ↔ Ground Payload "KESENGGOL" collision (when hex ring / skids dip to payload height)
+        if (pl.state === 'ground' && droneBottomY <= pl.plateY + 0.012 && pl.bumpCd <= 0) {
+          // Find closest contact point (either closest EM coil or drone center)
+          let refX = drone.x, refZ = drone.z, minD = Math.hypot(pl.x - drone.x, pl.z - drone.z), hitR = 0.22;
+          for (const rp of ringWorld) {
+            const dCoil = Math.hypot(pl.x - rp.x, pl.z - rp.z);
+            if (dCoil < minD) { minD = dCoil; refX = rp.x; refZ = rp.z; hitR = 0.042; }
+          }
+          const hitDist = hitR + pl.rad;
+          if (minD < hitDist) {
+            let nx = pl.x - refX, nz = pl.z - refZ;
+            const nLen = Math.hypot(nx, nz);
+            if (nLen > 0.001) { nx /= nLen; nz /= nLen; }
+            else { nx = Math.cos(simClock * 13); nz = Math.sin(simClock * 13); }
+            const relVx = drone.vx - pl.vx, relVz = drone.vz - pl.vz;
+            const impactSpd = Math.hypot(relVx, relVz) + Math.max(0, -drone.vy) * 0.7;
+
+            if (isHeldByClamp && impactSpd < clampBreakSpd) {
+              // Soft graze: GSE penjepit holds the payload steady, just wobbles + gentle recoil!
+              drone.vx -= nx * 0.08;
+              drone.vz -= nz * 0.08;
+              spawnBumpFx(pl, nx, nz, false);
+              if (bumpAlertCd <= 0) {
+                bumpAlertCd = 0.65;
+                showAlert(`Kesenggol pelan — ${pl.type.toUpperCase()} ditahan penjepit GSE!`, 'info', 1.0);
+              }
+            } else {
+              // Hard bump OR no clamp: pop free from clamp & knock payload away!
+              const popped = isHeldByClamp;
+              if (popped) pl.clamped = false;
+              const kick = Math.max(0.45, impactSpd * (pl.type === 'ball' ? 1.35 : pl.type === 'cube' ? 1.05 : 0.75));
+              pl.vx = drone.vx * 0.55 + nx * kick;
+              pl.vz = drone.vz * 0.55 + nz * kick;
+              if (pl.type === 'ball' || impactSpd > 0.75) {
+                pl.vy = Math.min(1.6, 0.28 + kick * (pl.type === 'ball' ? 0.45 : 0.22));
+                pl.state = 'falling';
+              }
+              const overlap = hitDist - minD;
+              pl.x += nx * (overlap + 0.02);
+              pl.z += nz * (overlap + 0.02);
+              // Light recoil felt on the drone itself
+              drone.vx -= nx * Math.min(0.28, impactSpd * 0.18 + 0.06);
+              drone.vz -= nz * Math.min(0.28, impactSpd * 0.18 + 0.06);
+              drone.p += (Math.random() - 0.5) * 0.35;
+              drone.q += (Math.random() - 0.5) * 0.35;
+              spawnBumpFx(pl, nx, nz, true);
+              if (bumpAlertCd <= 0) {
+                bumpAlertCd = 0.75;
+                showAlert(
+                  popped
+                    ? `KESENGGOL KERAS (${impactSpd.toFixed(1)} m/s)! ${pl.type.toUpperCase()} lepas dari penjepit!`
+                    : `KESENGGOL! ${pl.type.toUpperCase()} terpental!`,
+                  popped ? 'error' : 'warn', 1.4
+                );
+              }
+            }
+          }
+        }
+
+        // 2) Downwash radial push (blocked while safely seated in GSE penjepit!)
+        if (!isHeldByClamp && dwStrength > 0.02 && (pl.type === 'ball' || pl.type === 'cube')) {
+          const dx = pl.x - drone.x, dz = pl.z - drone.z;
+          const r = Math.hypot(dx, dz);
+          if (r > 0.06 && r < 1.35) {
+            const wind = dwStrength * (1 - r / 1.35) * (pl.type === 'ball' ? 1.85 : 0.35);
+            pl.vx += (dx / r) * wind * dt;
+            pl.vz += (dz / r) * wind * dt;
+          }
+        }
+        if (pl.state === 'ground' && !isHeldByClamp && (Math.abs(pl.vx) > 0.005 || Math.abs(pl.vz) > 0.005)) {
+          const fric = pl.type === 'ball' ? 2.1 : 6.5;
+          pl.vx *= Math.max(0, 1 - fric * dt);
+          pl.vz *= Math.max(0, 1 - fric * dt);
+          pl.x += pl.vx * dt;
+          pl.z += pl.vz * dt;
+          bounceWalls(pl);
+          if (Math.hypot(pl.vx, pl.vz) < 0.01) { pl.vx = 0; pl.vz = 0; }
+        }
+        if (pl.state === 'falling') {
+          pl.vy -= G * dt; pl.x += pl.vx * dt; pl.y += pl.vy * dt; pl.z += pl.vz * dt;
+          bounceWalls(pl);
+          const fy = pl.type === 'ball' ? 0.056 : 0.004;
+          if (pl.y <= fy) {
+            pl.y = fy;
+            if (Math.abs(pl.vy) > 0.55 && pl.type === 'ball') { pl.vy *= -0.35; pl.vx *= 0.65; pl.vz *= 0.65; }
+            else { pl.vy = 0; pl.vx *= 0.72; pl.vz *= 0.72; if (Math.hypot(pl.vx, pl.vz) < 0.04) { pl.vx = 0; pl.vz = 0; pl.state = 'ground'; evalLand(pl); } }
+          }
+        }
+      }
+    }
+
+    // 3) Payload ↔ Payload domino knock collisions (on ground / low hop)
+    for (let i = 0; i < payloads.length; i++) {
+      const a = payloads[i];
+      if (a.state === 'carried' || a.y > 0.22) continue;
+      for (let j = i + 1; j < payloads.length; j++) {
+        const b = payloads[j];
+        if (b.state === 'carried' || b.y > 0.22) continue;
+        const dx = b.x - a.x, dz = b.z - a.z, minD = a.rad + b.rad;
+        const d = Math.hypot(dx, dz);
+        if (d > 0.0001 && d < minD) {
+          const nx = dx / d, nz = dz / d, ov = minD - d;
+          const rvx = a.vx - b.vx, rvz = a.vz - b.vz;
+          const vn = rvx * nx + rvz * nz;
+          if (vn <= 0.01) continue;
+          const aClamp = useClamp && a.clamped && a.state === 'ground';
+          const bClamp = useClamp && b.clamped && b.state === 'ground';
+          if (aClamp && bClamp) continue;
+          if (bClamp) {
+            if (vn >= clampBreakSpd) { b.clamped = false; b.vx += nx * vn * 0.85; b.vz += nz * vn * 0.85; a.vx -= nx * vn * 0.45; a.vz -= nz * vn * 0.45; spawnBumpFx(b, nx, nz, true); }
+            else { a.vx -= nx * vn * 1.4; a.vz -= nz * vn * 1.4; a.x -= nx * ov; a.z -= nz * ov; spawnBumpFx(b, nx, nz, false); }
+          } else if (aClamp) {
+            if (vn >= clampBreakSpd) { a.clamped = false; a.vx -= nx * vn * 0.85; a.vz -= nz * vn * 0.85; b.vx += nx * vn * 0.45; b.vz += nz * vn * 0.45; spawnBumpFx(a, -nx, -nz, true); }
+            else { b.vx += nx * vn * 1.4; b.vz += nz * vn * 1.4; b.x += nx * ov; b.z += nz * ov; spawnBumpFx(a, -nx, -nz, false); }
+          } else {
+            const jImp = (1.55 * vn) / (1 / a.mass + 1 / b.mass);
+            a.vx -= (jImp / a.mass) * nx; a.vz -= (jImp / a.mass) * nz;
+            b.vx += (jImp / b.mass) * nx; b.vz += (jImp / b.mass) * nz;
+            a.x -= nx * ov * 0.5; a.z -= nz * ov * 0.5;
+            b.x += nx * ov * 0.5; b.z += nz * ov * 0.5;
+            if (vn > 0.25) { spawnBumpFx(a, -nx, -nz, false); spawnBumpFx(b, nx, nz, false); }
+          }
+        }
+      }
+    }
+  }
+
+  // --- Camera & Orbit ---
+  let camMode = 'chase', orbYaw = -0.45, orbPitch = 0.65, orbDist = 26, dragging = false, lx = 0, ly = 0;
+  glCanvas.addEventListener('pointerdown', e => { if (camMode !== 'iso') return; dragging = true; lx = e.clientX; ly = e.clientY; glCanvas.setPointerCapture(e.pointerId); });
+  glCanvas.addEventListener('pointermove', e => { if (!dragging) return; orbYaw -= (e.clientX - lx) * 0.007; orbPitch = Math.max(0.18, Math.min(1.48, orbPitch + (e.clientY - ly) * 0.006)); lx = e.clientX; ly = e.clientY; });
+  glCanvas.addEventListener('pointerup', () => dragging = false);
+  glCanvas.addEventListener('wheel', e => { if (camMode !== 'iso') return; e.preventDefault(); orbDist = Math.max(8, Math.min(44, orbDist * (e.deltaY > 0 ? 1.09 : 0.92))); }, { passive: false });
+
+  let W = 1280, H = 720, dpr = 1;
+  function resize() {
+    W = Math.max(200, window.innerWidth); H = Math.max(200, window.innerHeight);
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    glCanvas.width = W * dpr; glCanvas.height = H * dpr;
+    osdCanvas.width = W * dpr; osdCanvas.height = H * dpr;
+    octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    gl.viewport(0, 0, glCanvas.width, glCanvas.height);
+  }
+
+  function renderGL() {
+    gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.clearColor(0.07, 0.10, 0.16, 1.0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    const sY = Math.sin(drone.yaw), cY = Math.cos(drone.yaw);
+    let eye, center, up = [0, 1, 0], fov = 56 * Math.PI / 180;
+    if (camMode === 'fpv') {
+      const tilt = drone.camTilt * Math.PI / 180;
+      const isFront = (document.getElementById('pCamMount')?.value || 'front') === 'front';
+      if (tilt > 1.3) {
+        // Real front-mounted nose camera looking straight down (shifted forward so 6 magnets sit below center, showing ahead at top!)
+        const fwdOff = isFront ? 0.17 : 0.0;
+        eye = [drone.x + sY * fwdOff, Math.max(0.46, drone.y + 0.24), drone.z - cY * fwdOff];
+        fov = 104 * Math.PI / 180;
+      } else {
+        eye = [drone.x + sY * 0.15, drone.y + 0.03, drone.z - cY * 0.15];
+        fov = 94 * Math.PI / 180;
+      }
+      const fwd = [sY * Math.cos(tilt), -Math.sin(tilt), -cY * Math.cos(tilt)];
+      center = [eye[0] + fwd[0], eye[1] + fwd[1], eye[2] + fwd[2]];
+      if (Math.abs(fwd[1]) > 0.94) up = [sY, 0, -cY];
+    } else if (camMode === 'chase') {
+      eye = [drone.x - sY * 3.6, Math.max(0.75, drone.y + 1.8), drone.z + cY * 3.6]; center = [drone.x, drone.y, drone.z]; fov = 58 * Math.PI / 180;
+    } else if (camMode === 'top') {
+      eye = [0, 29, 0.02]; center = [0, 0, 0]; up = [0, 0, -1]; fov = 44 * Math.PI / 180;
+    } else {
+      eye = [Math.cos(orbPitch) * Math.sin(orbYaw) * orbDist, Math.sin(orbPitch) * orbDist, Math.cos(orbPitch) * Math.cos(orbYaw) * orbDist]; center = [0, 0.6, 0]; fov = 48 * Math.PI / 180;
+    }
+    if (shakeTimer > 0) {
+      const s = shakeAmp * (shakeTimer / 0.20);
+      const sx = Math.sin(simClock * 97) * s, sy = Math.cos(simClock * 113) * s * 0.7, sz = Math.sin(simClock * 83) * s;
+      eye = [eye[0] + sx, eye[1] + sy, eye[2] + sz];
+      center = [center[0] + sx * 0.6, center[1] + sy * 0.6, center[2] + sz * 0.6];
+    }
+    const vp = M4.mul(M4.persp(fov, W / H, 0.08, 120), M4.lookAt(eye, center, up));
+    lastVP = vp;
+    gl.uniform3fv(loc.uCam, eye); gl.uniform3fv(loc.uLightDir, [0.42, 0.86, 0.28]); gl.uniform3fv(loc.uFogCol, [0.09, 0.13, 0.20]);
+    const id = M4.id();
+    drawMesh(outerMesh, id, vp, null, 0.02); drawMesh(floorMesh, id, vp, texFloor, 0.04); drawMesh(wallMesh, id, vp, texWall, 0.05); drawMesh(pillarMesh, id, vp, null, 0.14);
+    const showClamp = !!document.getElementById('chkClamp')?.checked;
+    if (showClamp) {
+      for (const pl of payloads) {
+        const cm = M4.trs(pl.homeX, 0.001, pl.homeZ, 0, 0, 0);
+        const held = pl.clamped && pl.state === 'ground';
+        if (pl.type === 'ball') drawMesh(held ? clampBallHeld : clampBallOpen, cm, vp, null, 0.16);
+        else if (pl.type === 'cube') drawMesh(held ? clampCubeHeld : clampCubeOpen, cm, vp, null, 0.16);
+        else drawMesh(held ? clampBagHeld : clampBagOpen, cm, vp, null, 0.16);
+      }
+    }
+    for (const pl of payloads) {
+      const ang = pl.wobble > 0 ? pl.wobble * Math.sin(pl.wobPhase) * 0.36 : 0;
+      const m = M4.trs(pl.x, pl.y, pl.z, ang * pl.wobDirZ, 0, -ang * pl.wobDirX);
+      if (pl.type === 'green') drawMesh(greenBagMesh, m, vp, null, 0.12);
+      else if (pl.type === 'red') drawMesh(redBagMesh, m, vp, null, 0.12);
+      else if (pl.type === 'ball') drawMesh(ballMesh, m, vp, null, 0.30);
+      else drawMesh(cubeMesh, m, vp, null, 0.12);
+    }
+    if (camMode !== 'fpv') {
+      drawMesh(shadowMesh, M4.trs(drone.x, 0.008, drone.z, 0, 0, 0, 1 + Math.min(0.6, drone.y * 0.14), 1, 1 + Math.min(0.6, drone.y * 0.14)), vp, null, 0);
+      const dm = M4.trs(drone.x, drone.y, drone.z, -drone.pitch, -drone.yaw, -drone.roll);
+      drawMesh(droneBodyMesh, dm, vp, null, 0.35);
+      // 6 live colored Electromagnet Coils!
+      SLOTS.forEach((sl, i) => {
+        const held = payloads.some(x => x.state === 'carried' && x.slot === i);
+        const cm = held ? coilHeldMesh : (i === activeSlot ? coilActiveMesh : coilIdleMesh);
+        drawMesh(cm, M4.mul(dm, M4.trs(sl.lx, -0.04, sl.lz, 0, 0, 0)), vp, null, 0.4);
+      });
+      gl.depthMask(false);
+      [[0.24, 0.24], [0.24, -0.24], [-0.24, 0.24], [-0.24, -0.24]].forEach(([px, pz]) => drawMesh(propDiscMesh, M4.mul(dm, M4.trs(px, 0.065, pz, 0, 0, 0)), vp, null, 0.35));
+      gl.depthMask(true);
+    }
+    if (document.getElementById('chkNet').checked) { gl.depthMask(false); drawMesh(netMesh, id, vp, texNet, 0); gl.depthMask(true); }
+  }
+
+  function projWorld(x, y, z) {
+    const m = lastVP;
+    const cx = m[0] * x + m[4] * y + m[8] * z + m[12];
+    const cy = m[1] * x + m[5] * y + m[9] * z + m[13];
+    const cw = m[3] * x + m[7] * y + m[11] * z + m[15];
+    if (cw <= 0.05) return null;
+    return { x: (cx / cw * 0.5 + 0.5) * W, y: (1 - (cy / cw * 0.5 + 0.5)) * H, w: cw };
+  }
+
+  function renderOSD() {
+    octx.clearRect(0, 0, W, H);
+    const mt = findMagnetTarget();
+    const pill = document.getElementById('magAlignPill');
+    if (mt && mt.inZone) {
+      if (mt.locked) {
+        pill.innerHTML = `EM#${mt.slot + 1} · <strong class="text-emerald-400">LOCK READY! ${Math.round(mt.ov)}%</strong> (Δh ${Math.round(mt.dv * 100)}cm)`;
+        pill.style.borderColor = '#16a34a';
+      } else {
+        const why = !mt.slotEmpty ? 'Slot terisi' : !mt.ovOk ? `Masuk ${Math.round(mt.ov)}% / ${mt.mp.minOv}%` : mt.dv > mt.mp.vh ? `Turun Δh ${Math.round(mt.dv * 100)}cm` : mt.spd > mt.mp.maxSpd ? `Rem (${mt.spd.toFixed(1)}m/s)` : 'Ratain!';
+        pill.innerHTML = `EM#${mt.slot + 1} · <span class="text-amber-300">${why}</span> (${mt.pl.type})`;
+        pill.style.borderColor = 'rgba(255,255,255,0.18)';
+      }
+    } else {
+      pill.innerHTML = `EM#${activeSlot + 1} · Cari payload di Pickup Zone`;
+      pill.style.borderColor = 'rgba(255,255,255,0.15)';
+    }
+
+    if (camMode === 'fpv') {
+      const mx = W / 2, my = H / 2;
+      const vg = octx.createRadialGradient(mx, my, Math.min(W, H) * 0.36, mx, my, Math.max(W, H) * 0.7);
+      vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.40)');
+      octx.fillStyle = vg; octx.fillRect(0, 0, W, H);
+      // Horizon (only when tilted forward)
+      if (drone.camTilt < 75) {
+        octx.save(); octx.translate(mx, my); octx.rotate(-drone.roll); octx.translate(0, drone.pitch * 260);
+        octx.strokeStyle = 'rgba(56,189,248,0.6)'; octx.lineWidth = 1.5;
+        octx.beginPath(); octx.moveTo(-120, 0); octx.lineTo(-34, 0); octx.moveTo(34, 0); octx.lineTo(120, 0); octx.stroke(); octx.restore();
+      }
+      // Draw 6 RED TARGET CIRCLES projected straight onto the floor for each magnet!
+      if (drone.camTilt >= 60) {
+        const mp = getMagnetParams();
+        for (let i = 0; i < 6; i++) {
+          const ev = evalSlotTarget(i);
+          const sp = getSlotWorldPos(i);
+          const floorY = 0.06;
+          const ctr = projWorld(sp.x, floorY, sp.z);
+          const edge = projWorld(sp.x + mp.rad * Math.cos(drone.yaw), floorY, sp.z + mp.rad * Math.sin(drone.yaw));
+          if (!ctr || !edge) continue;
+          const rp = Math.max(16, Math.min(140, Math.hypot(edge.x - ctr.x, edge.y - ctr.y)));
+          const isFull = !ev || !ev.slotEmpty;
+          const isReady = ev && ev.locked;
+          const col = isFull ? '#f59e0b' : isReady ? '#4ade80' : '#ef4444';
+          octx.save();
+          octx.beginPath(); octx.arc(ctr.x, ctr.y, rp, 0, Math.PI * 2);
+          if (isFull) { octx.fillStyle = 'rgba(245,158,11,0.18)'; octx.fill(); }
+          else if (isReady) { octx.fillStyle = 'rgba(74,222,128,0.20)'; octx.fill(); }
+          else { octx.fillStyle = 'rgba(239,68,68,0.09)'; octx.fill(); }
+          octx.strokeStyle = col; octx.lineWidth = (i === activeSlot || isReady) ? 3.0 : 2.0;
+          if (!isReady && !isFull) octx.setLineDash([6, 4]);
+          octx.stroke(); octx.setLineDash([]);
+          // High-contrast label pill right at center of each circle
+          const lbl = isFull ? `EM${i + 1} ISI` : (ev && ev.ov > 2) ? `EM${i + 1} ${Math.round(ev.ov)}%` : `EM${i + 1}`;
+          octx.font = 'bold 11px ui-monospace, monospace';
+          const tw = octx.measureText(lbl).width + 10;
+          octx.fillStyle = 'rgba(15,23,42,0.78)';
+          octx.beginPath(); octx.roundRect(ctr.x - tw / 2, ctr.y - 9, tw, 18, 4); octx.fill();
+          octx.fillStyle = col; octx.textAlign = 'center'; octx.textBaseline = 'middle';
+          octx.fillText(lbl, ctr.x, ctr.y + 0.5);
+          octx.restore();
+        }
+      }
+      // Draw PREDICTED LANDING POINT (titik jatuh nyata!) for the next slot to drop
+      const nextDropSlot = DROP_ORDER.find(si => payloads.some(pl => pl.state === 'carried' && pl.slot === si));
+      if (nextDropSlot !== undefined && drone.y > 0.18) {
+        const plDrop = payloads.find(pl => pl.state === 'carried' && pl.slot === nextDropSlot);
+        const hDrop = Math.max(0.02, plDrop.y - (plDrop.type === 'ball' ? 0.056 : 0.004));
+        const vy0 = drone.vy - 0.12;
+        const tFall = (-vy0 + Math.sqrt(Math.max(0, vy0 * vy0 + 2 * G * hDrop))) / G;
+        const xLand = plDrop.x + drone.vx * 0.94 * tFall;
+        const zLand = plDrop.z + drone.vz * 0.94 * tFall;
+        const pFrom = projWorld(plDrop.x, 0.04, plDrop.z);
+        const pTo = projWorld(xLand, 0.04, zLand);
+        if (pTo) {
+          octx.save();
+          if (pFrom && Math.hypot(pTo.x - pFrom.x, pTo.y - pFrom.y) > 4) {
+            octx.strokeStyle = 'rgba(250,204,21,0.75)'; octx.lineWidth = 1.6; octx.setLineDash([4, 3]);
+            octx.beginPath(); octx.moveTo(pFrom.x, pFrom.y); octx.lineTo(pTo.x, pTo.y); octx.stroke(); octx.setLineDash([]);
+          }
+          // Diamond target marker for exact landing spot
+          const r = 10;
+          octx.strokeStyle = '#facc15'; octx.lineWidth = 2.4;
+          octx.beginPath();
+          octx.moveTo(pTo.x, pTo.y - r); octx.lineTo(pTo.x + r, pTo.y);
+          octx.lineTo(pTo.x, pTo.y + r); octx.lineTo(pTo.x - r, pTo.y); octx.closePath(); octx.stroke();
+          octx.fillStyle = '#facc15'; octx.beginPath(); octx.arc(pTo.x, pTo.y, 2.5, 0, Math.PI * 2); octx.fill();
+          const dlbl = `JATUH EM${nextDropSlot + 1}`;
+          octx.font = 'bold 10.5px ui-monospace, monospace';
+          const tw = octx.measureText(dlbl).width + 8;
+          octx.fillStyle = 'rgba(15,23,42,0.85)';
+          octx.beginPath(); octx.roundRect(pTo.x - tw / 2, pTo.y + r + 3, tw, 16, 4); octx.fill();
+          octx.fillStyle = '#facc15'; octx.textAlign = 'center'; octx.textBaseline = 'middle';
+          octx.fillText(dlbl, pTo.x, pTo.y + r + 11);
+          octx.restore();
+        }
+      }
+
+      // Prominent Altitude Tape & Big ALT Readout on left side of FPV view
+      {
+        const altM = Math.max(0, drone.y - 0.08);
+        const tapeX = 28, tapeTop = H * 0.28, tapeH = Math.min(240, H * 0.44), maxAlt = 4.2;
+        const altCol = altM >= 2.8 ? '#ef4444' : altM <= 0.22 ? '#4ade80' : '#38bdf8';
+        octx.save();
+        // Tape rail
+        octx.fillStyle = 'rgba(15,23,42,0.62)';
+        octx.beginPath(); octx.roundRect(tapeX - 8, tapeTop - 10, 84, tapeH + 20, 8); octx.fill();
+        octx.strokeStyle = 'rgba(255,255,255,0.22)'; octx.lineWidth = 2;
+        octx.beginPath(); octx.moveTo(tapeX, tapeTop); octx.lineTo(tapeX, tapeTop + tapeH); octx.stroke();
+        // Reference tick marks (0m, 0.2m pickup, 1m, 2m, 3m wall, 4.2m net)
+        const marks = [
+          { m: 0, l: '0m', c: '#cbd5e1' },
+          { m: 0.2, l: '0.2m PK', c: '#4ade80' },
+          { m: 1.0, l: '1m', c: '#cbd5e1' },
+          { m: 2.0, l: '2m', c: '#cbd5e1' },
+          { m: 3.0, l: '3m WALL', c: '#ef4444' },
+          { m: 4.2, l: '4.2m NET', c: '#f59e0b' },
+        ];
+        octx.font = 'bold 10px ui-monospace, monospace'; octx.textAlign = 'left'; octx.textBaseline = 'middle';
+        marks.forEach(mk => {
+          const y = tapeTop + tapeH - (mk.m / maxAlt) * tapeH;
+          octx.strokeStyle = mk.c; octx.lineWidth = 1.5;
+          octx.beginPath(); octx.moveTo(tapeX - 4, y); octx.lineTo(tapeX + 5, y); octx.stroke();
+          octx.fillStyle = mk.c; octx.fillText(mk.l, tapeX + 9, y);
+        });
+        // Current altitude pointer
+        const curY = tapeTop + tapeH - Math.min(1, altM / maxAlt) * tapeH;
+        octx.fillStyle = altCol;
+        octx.beginPath(); octx.moveTo(tapeX - 6, curY - 5); octx.lineTo(tapeX + 6, curY); octx.lineTo(tapeX - 6, curY + 5); octx.closePath(); octx.fill();
+        // Big ALT badge above tape (shows preset lock if active!)
+        const aLbl = drone.altPreset !== 'manual' ? `ALT ${altM.toFixed(2)}m → ${drone.altPreset}m` : `ALT ${altM.toFixed(2)}m`;
+        octx.font = 'bold 13px ui-monospace, monospace';
+        const aw = octx.measureText(aLbl).width + 14;
+        octx.fillStyle = 'rgba(15,23,42,0.85)';
+        octx.beginPath(); octx.roundRect(tapeX - 8, tapeTop - 36, aw, 22, 6); octx.fill();
+        octx.strokeStyle = altCol; octx.lineWidth = 1.5; octx.stroke();
+        octx.fillStyle = altCol; octx.textAlign = 'left';
+        octx.fillText(aLbl, tapeX - 1, tapeTop - 25);
+        octx.restore();
+      }
+
+      // Subtle center cross
+      const cCol = mt?.locked ? '#4ade80' : 'rgba(255,255,255,0.75)';
+      octx.strokeStyle = cCol; octx.lineWidth = 1.6;
+      octx.beginPath(); octx.moveTo(mx - 10, my); octx.lineTo(mx + 10, my); octx.moveTo(mx, my - 10); octx.lineTo(mx, my + 10); octx.stroke();
+      octx.fillStyle = cCol; octx.font = 'bold 12px ui-monospace, monospace'; octx.textAlign = 'center';
+      octx.fillText(`DIGITAL VTX · 100mW · R1 · ${drone.mode} · KAMERA ${drone.camTilt}° (MIN ${getMagnetParams().minOv}%)`, mx, 62);
+    }
+
+    // Shockwave ripple rings on bumped ("kesenggol") payloads in both FPV & Chase!
+    for (const br of bumpRings) {
+      const p = projWorld(br.x, br.y, br.z);
+      if (!p) continue;
+      const t = br.age / br.dur;
+      const alpha = Math.max(0, 1 - t);
+      const rPx = 12 + t * (br.hard ? 64 : 38);
+      octx.save();
+      octx.strokeStyle = br.hard ? `rgba(239,68,68,${alpha.toFixed(2)})` : `rgba(250,204,21,${alpha.toFixed(2)})`;
+      octx.lineWidth = br.hard ? 3.2 : 2.2;
+      octx.beginPath(); octx.arc(p.x, p.y, rPx, 0, Math.PI * 2); octx.stroke();
+      octx.font = 'bold 10.5px ui-monospace, monospace'; octx.textAlign = 'center';
+      octx.fillStyle = br.hard ? `rgba(254,202,202,${alpha.toFixed(2)})` : `rgba(254,240,138,${alpha.toFixed(2)})`;
+      octx.fillText(br.hard ? 'LEPAS!' : 'SENGGOL', p.x, p.y - rPx - 5);
+      octx.restore();
+    }
+
+    // Minimap
+    const s = miniCanvas.width, tx = v => ((v + 10) / 20) * s, ts = v => (v / 20) * s;
+    mctx.fillStyle = '#c8d3df'; mctx.fillRect(0, 0, s, s);
+    mctx.fillStyle = '#e5b8aa'; mctx.fillRect(tx(-10), tx(5), ts(15), ts(5));
+    mctx.fillStyle = '#97cf76'; mctx.fillRect(tx(5), tx(5), ts(5), ts(5));
+    mctx.fillStyle = '#9cc9f0'; mctx.fillRect(tx(-10), tx(-10), ts(6), ts(9));
+    mctx.fillStyle = '#cfb2e3'; mctx.fillRect(tx(-3.8), tx(-10), ts(13.8), ts(5));
+    mctx.fillStyle = '#e5d98a'; mctx.fillRect(tx(3.9), tx(-4.8), ts(6.1), ts(9.6));
+    mctx.fillStyle = '#1e40af'; [PANTRY_P, ICM_P, OVEN_P].forEach(z => mctx.fillRect(tx(z.x - 1), tx(z.z - 1), ts(2), ts(2)));
+    mctx.fillStyle = '#facc15'; [ICM_D, OVEN_D].forEach(z => mctx.fillRect(tx(z.x - 0.7), tx(z.z - 0.7), ts(1.4), ts(1.4)));
+    mctx.fillStyle = '#f59e0b'; SERVING_BOXES.forEach(b => mctx.fillRect(tx(b.x - 0.35), tx(b.z - 0.35), ts(0.7), ts(0.7)));
+    mctx.fillStyle = '#334155'; WALLS.forEach(w => mctx.fillRect(tx(w.x - w.w / 2), tx(w.z - w.d / 2), Math.max(2, ts(w.w)), Math.max(2, ts(w.d))));
+    mctx.strokeStyle = '#dc2626'; mctx.lineWidth = 1.5; mctx.beginPath(); mctx.moveTo(0, tx(5)); mctx.lineTo(s, tx(5)); mctx.stroke();
+    mctx.save(); mctx.translate(tx(drone.x), tx(drone.z)); mctx.rotate(drone.yaw); mctx.fillStyle = '#0284c7'; mctx.beginPath(); mctx.moveTo(0, -6); mctx.lineTo(4.5, 4.5); mctx.lineTo(-4.5, 4.5); mctx.closePath(); mctx.fill(); mctx.restore();
+
+    // Update Timer & HUD
+    const tEl = document.getElementById('timerText'), tSub = document.getElementById('timerSub');
+    tEl.textContent = fmtTime(timerSec);
+    if (!timerStarted) { tSub.textContent = 'SIAP · /15:00'; tEl.className = 'mono text-xl font-bold tracking-tight text-white leading-none'; }
+    else {
+      const rem = 900 - timerSec;
+      tSub.textContent = `SISA ${fmtTime(rem)}`;
+      tEl.className = 'mono text-xl font-bold tracking-tight leading-none ' + (rem <= 0 ? 'text-red-400' : rem < 120 ? 'text-amber-300' : 'text-emerald-400');
+    }
+    const p = getPhys(), { m, cogX, cogZ } = massAndInertia(p);
+    document.getElementById('hudTrip').textContent = `${tripCount}/6`;
+    document.getElementById('hudScore').textContent = score;
+    document.getElementById('hudG').textContent = greenDep;
+    document.getElementById('hudBUnlock').textContent = Math.max(0, greenDep - ballPicked);
+    document.getElementById('hudR').textContent = redDep;
+    document.getElementById('hudCUnlock').textContent = Math.max(0, redDep - cubePicked);
+    document.getElementById('telAlt').textContent = `${Math.max(0, drone.y - 0.08).toFixed(2)}m`;
+    document.getElementById('telSpd').textContent = `${Math.hypot(drone.vx, drone.vz).toFixed(1)}`;
+    document.getElementById('telMass').textContent = `${m.toFixed(2)}kg`;
+    document.getElementById('telTwr').textContent = `${((4 * p.tMot) / (m * G)).toFixed(2)}`;
+    const bv = document.getElementById('telBat'); bv.textContent = `${drone.batV.toFixed(1)}V`; bv.className = drone.batV < 14.4 ? 'text-red-400' : drone.batV < 15.0 ? 'text-amber-300' : 'text-emerald-400';
+    document.getElementById('telAmp').textContent = `${drone.currentA.toFixed(1)}A`;
+    document.getElementById('telMah').textContent = `${Math.round(drone.mah)}`;
+    document.getElementById('telCog').textContent = `${Math.round(Math.hypot(cogX, cogZ) * 1000)}mm`;
+
+    // Side drawer updates if open
+    if (!document.getElementById('sideDrawer').classList.contains('hidden')) {
+      const pad = (c, vx, vy) => { c.clearRect(0, 0, 112, 112); c.strokeStyle = 'rgba(255,255,255,0.22)'; c.lineWidth = 1; c.beginPath(); c.moveTo(56, 6); c.lineTo(56, 106); c.moveTo(6, 56); c.lineTo(106, 56); c.stroke(); c.fillStyle = '#38bdf8'; c.beginPath(); c.arc(56 + vx * 40, 56 - vy * 40, 6.5, 0, Math.PI * 2); c.fill(); };
+      const thrVis = document.getElementById('chkAltHold').checked ? stickCmd.thr : stickCmd.thr * 2 - 1;
+      pad(stickL, stickCmd.yaw, thrVis); pad(stickR, stickCmd.roll, stickCmd.pitch);
+      for (let i = 0; i < 4; i++) { const pct = Math.round(drone.motors[i] * 100); document.getElementById('mBar' + i).style.width = pct + '%'; document.getElementById('mVal' + i).textContent = pct + '%'; }
+    }
+  }
+
+  // --- Wire UI ---
+  document.querySelectorAll('.cam-btn').forEach(btn => btn.addEventListener('click', () => {
+    camMode = btn.dataset.cam;
+    document.querySelectorAll('.cam-btn').forEach(b => b.className = 'cam-btn px-2 py-1 rounded-lg font-medium ' + (b.dataset.cam === camMode ? 'bg-sky-500 text-white' : 'bg-white/10 hover:bg-white/20 text-slate-200'));
+  }));
+  document.querySelector('.cam-btn[data-cam="chase"]').click();
+
+  document.getElementById('btnArm').addEventListener('click', toggleArm);
+  document.getElementById('btnFlightMode').addEventListener('click', toggleFlightMode);
+  document.getElementById('btnAltPreset').addEventListener('click', cycleAltPreset);
+  document.getElementById('btnReset').addEventListener('click', resetAll);
+  document.getElementById('btnPickup').addEventListener('click', tryPickup);
+  document.getElementById('btnCycle').addEventListener('click', cycleSlot);
+  document.getElementById('btnDrop').addEventListener('click', tryDrop);
+  document.getElementById('btnTiltSnap').addEventListener('click', toggleTilt);
+  document.getElementById('btnFullscreen').addEventListener('click', toggleFullscreen);
+  document.getElementById('btnTogglePanel').addEventListener('click', () => document.getElementById('sideDrawer').classList.toggle('hidden'));
+  document.getElementById('btnCloseDrawer').addEventListener('click', () => document.getElementById('sideDrawer').classList.add('hidden'));
+  document.getElementById('rngTilt').addEventListener('input', e => { drone.camTilt = Number(e.target.value); document.getElementById('tiltVal').textContent = drone.camTilt + '°'; });
+  document.getElementById('btnConfigModal').addEventListener('click', () => document.getElementById('rcModal').classList.remove('hidden'));
+  document.getElementById('btnCloseModal').addEventListener('click', () => document.getElementById('rcModal').classList.add('hidden'));
+  window.addEventListener('resize', resize);
+
+  // Main Loop (240 Hz Physics)
+  let lastT = performance.now(), acc = 0; const FIXED_DT = 1 / 240;
+  function loop(now) {
+    requestAnimationFrame(loop);
+    try {
+      const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
+      if (alertTimer > 0) { alertTimer -= dt; if (alertTimer <= 0) document.getElementById('alertBar').classList.add('hidden'); }
+      if (shakeTimer > 0) { shakeTimer = Math.max(0, shakeTimer - dt); if (shakeTimer === 0) shakeAmp = 0; }
+      if (bumpAlertCd > 0) bumpAlertCd = Math.max(0, bumpAlertCd - dt);
+      for (let i = bumpRings.length - 1; i >= 0; i--) { bumpRings[i].age += dt; if (bumpRings[i].age >= bumpRings[i].dur) bumpRings.splice(i, 1); }
+      pollInput();
+      acc += dt; while (acc >= FIXED_DT) { physicsStep(FIXED_DT); acc -= FIXED_DT; }
+      renderGL(); renderOSD();
+    } catch (err) {
+      console.error('Sim loop error:', err);
+      showAlert('Runtime error: ' + err.message, 'error', 4);
+    }
+  }
+
+  resize(); initPayloads(); renderHexWidget();
+  drone.armed = false; toggleArm();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

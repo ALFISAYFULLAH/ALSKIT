@@ -1,0 +1,1595 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SAFMC 2027 Man-Machine — Arena &amp; Payload 3D</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    canvas { touch-action: none; }
+    .tab-scroll::-webkit-scrollbar { height: 4px; }
+    .tab-scroll::-webkit-scrollbar-thumb { background: var(--border); border-radius: 999px; }
+    .is-expanded #canvasWrap { height: 74vh !important; min-height: 520px; }
+    input[type="range"] { cursor: pointer; }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-3 sm:p-5">
+  <div id="appRoot" class="max-w-7xl mx-auto space-y-4">
+
+    <!-- Header -->
+    <header class="flex flex-col md:flex-row md:items-end justify-between gap-3 border-b border-[var(--border)] pb-3">
+      <div class="space-y-1">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)]">SAFMC 2027</span>
+          <span class="px-2 py-0.5 rounded-full text-xs font-medium border border-[var(--border)] text-[var(--muted-foreground)]">Man-Machine · Booklet v2.0</span>
+          <span class="px-2 py-0.5 rounded-full text-xs font-medium border border-[var(--border)] text-[var(--warning)]">Layout Ilustratif · Celah ≥3m</span>
+        </div>
+        <h1 class="text-lg sm:text-2xl font-semibold tracking-tight">Visualisasi 3D Arena, Payload &amp; Mekanisme</h1>
+        <p class="text-xs sm:text-sm text-[var(--muted-foreground)]">
+          Drag untuk putar · Scroll/pinch untuk zoom · Klik zona di minimap untuk fokus kamera otomatis.
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <div class="px-2.5 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-[var(--success)]"></span>
+          <span class="text-[var(--muted-foreground)]">Pickup:</span>
+          <span class="font-semibold">Multi</span>
+        </div>
+        <div class="px-2.5 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-[var(--warning)]"></span>
+          <span class="text-[var(--muted-foreground)]">Drop:</span>
+          <span class="font-semibold">1 per 1 (udara)</span>
+        </div>
+        <div class="px-2.5 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-[var(--link)]"></span>
+          <span class="text-[var(--muted-foreground)]">VTX:</span>
+          <span class="font-semibold">1× Digital ≤100mW</span>
+        </div>
+        <div class="px-2.5 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)]">
+          <span class="text-[var(--muted-foreground)]">Trip:</span>
+          <span class="font-semibold">Maks 6×</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- View Tabs -->
+    <nav class="tab-scroll flex items-center gap-1.5 overflow-x-auto pb-1">
+      <button data-view="arena" class="view-tab shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors">Arena 20×20m</button>
+      <button data-view="mechanism" class="view-tab shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors">Drone &amp; 3-Slot Carrier</button>
+      <button data-view="pantry" class="view-tab shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors">Pickup Pantry (2×2m)</button>
+      <button data-view="icmaker" class="view-tab shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors">Pickup IC Maker (2×2m)</button>
+      <button data-view="oven" class="view-tab shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors">Pickup Oven (2×2m)</button>
+      <button data-view="payloads" class="view-tab shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors">Skala Payload 1:1</button>
+    </nav>
+
+    <!-- Main Grid -->
+    <div class="grid grid-cols-1 xl:grid-cols-12 gap-4">
+
+      <!-- Left: 3D Viewport Card -->
+      <section class="xl:col-span-8 bg-[var(--card)] border border-[var(--border)] rounded-xl overflow-hidden flex flex-col shadow-sm">
+        <!-- Viewport Toolbar -->
+        <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-[var(--border)] text-xs">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button data-cam="iso" class="cam-btn px-2 py-1 rounded border border-[var(--border)] hover:bg-[var(--secondary)] font-medium">Isometrik</button>
+            <button data-cam="top" class="cam-btn px-2 py-1 rounded border border-[var(--border)] hover:bg-[var(--secondary)] font-medium">Top (PDF)</button>
+            <button data-cam="low" class="cam-btn px-2 py-1 rounded border border-[var(--border)] hover:bg-[var(--secondary)] font-medium">Rendah</button>
+            <button id="btnZoomOut" class="px-2 py-1 rounded border border-[var(--border)] hover:bg-[var(--secondary)]" title="Zoom Out">−</button>
+            <button id="btnZoomIn" class="px-2 py-1 rounded border border-[var(--border)] hover:bg-[var(--secondary)]" title="Zoom In">+</button>
+            <button id="btnExpand" class="px-2 py-1 rounded border border-[var(--border)] hover:bg-[var(--secondary)] hidden sm:inline-flex" title="Perbesar Viewport">Perbesar</button>
+          </div>
+
+          <div id="arenaToggles" class="flex flex-wrap items-center gap-3 text-[var(--muted-foreground)]">
+            <label class="inline-flex items-center gap-1.5 cursor-pointer select-none" title="Transparansi tembok">
+              <span>Tembok</span>
+              <input id="rngWallAlpha" type="range" min="0" max="100" value="85" class="w-16 accent-[var(--primary)]" />
+            </label>
+            <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+              <input id="chkNet" type="checkbox" checked class="accent-[var(--primary)]" />
+              <span>Jaring</span>
+            </label>
+            <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+              <input id="chkFov" type="checkbox" checked class="accent-[var(--primary)]" />
+              <span>FOV</span>
+            </label>
+            <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+              <input id="chkLabels" type="checkbox" checked class="accent-[var(--primary)]" />
+              <span>Label</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- 3D Canvas Wrap -->
+        <div id="canvasWrap" class="relative w-full" style="height: 520px;">
+          <canvas id="sceneCanvas" class="w-full h-full block cursor-grab active:cursor-grabbing"></canvas>
+
+          <!-- Top-left HUD -->
+          <div class="pointer-events-none absolute top-3 left-3 space-y-1.5 max-w-[70%]">
+            <div id="hudTitle" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-[var(--card)]/90 border border-[var(--border)] backdrop-blur-sm shadow-sm"></div>
+            <div id="hudStatus" class="hidden px-2.5 py-1.5 rounded-lg text-xs bg-[var(--card)]/92 border border-[var(--border)] backdrop-blur-sm shadow-sm font-medium"></div>
+          </div>
+
+          <!-- Top-right Interactive 2D Minimap (Arena view only) -->
+          <div id="minimapWrap" class="absolute top-3 right-3 bg-[var(--card)]/90 border border-[var(--border)] rounded-lg p-1.5 backdrop-blur-sm shadow-sm hidden sm:block">
+            <div class="text-[10px] font-semibold text-[var(--muted-foreground)] px-0.5 mb-1 flex items-center justify-between gap-2">
+              <span>MINIMAP · KLIK ZONA</span>
+              <span class="font-mono">20×20m</span>
+            </div>
+            <canvas id="minimapCanvas" width="136" height="136" class="block rounded cursor-pointer border border-[var(--border)]"></canvas>
+          </div>
+
+          <!-- Bottom Legend Chips -->
+          <div id="hudLegend" class="pointer-events-none absolute bottom-2.5 left-3 flex flex-wrap gap-1.5 max-w-[94%]"></div>
+
+          <!-- Mechanism Quick Action Bar (Mechanism view only) -->
+          <div id="mechBar" class="hidden absolute bottom-3 left-1/2 -translate-x-1/2 bg-[var(--card)]/95 border border-[var(--border)] rounded-xl px-3 py-2 shadow-md backdrop-blur-sm flex flex-wrap items-center justify-center gap-2 text-xs">
+            <button data-drop="0" class="drop-btn px-2.5 py-1 rounded-md border border-[var(--border)] hover:bg-[var(--secondary)] font-medium">Drop Slot 1</button>
+            <button data-drop="1" class="drop-btn px-2.5 py-1 rounded-md border border-[var(--border)] hover:bg-[var(--secondary)] font-medium">Drop Slot 2</button>
+            <button data-drop="2" class="drop-btn px-2.5 py-1 rounded-md border border-[var(--border)] hover:bg-[var(--secondary)] font-medium">Drop Slot 3</button>
+            <button id="btnMechReset" class="px-2.5 py-1 rounded-md bg-[var(--primary)] text-[var(--primary-foreground)] font-medium">Reset Muat</button>
+            <label class="inline-flex items-center gap-1.5 pl-1 border-l border-[var(--border)] text-[var(--muted-foreground)]">
+              <span>Tilt Cam</span>
+              <input id="rngCamTilt" type="range" min="0" max="90" value="35" class="w-16 accent-[var(--primary)]" />
+              <span id="camTiltVal" class="font-mono w-7">35°</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Simulation Timeline Bar (Arena view only) -->
+        <div id="simBar" class="border-t border-[var(--border)] px-3 py-2.5 space-y-2 text-xs bg-[var(--card)]">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button data-sim="multi" class="sim-mode-btn px-2.5 py-1 rounded-md font-medium border transition-colors">Multi-Payload (3×)</button>
+              <button data-sim="single" class="sim-mode-btn px-2.5 py-1 rounded-md font-medium border transition-colors">1-by-1 (Trap 6 trip)</button>
+              <button id="btnPlayPause" class="px-2.5 py-1 rounded-md font-medium border border-[var(--border)] hover:bg-[var(--secondary)]">Pause</button>
+              <button id="btnRestart" class="px-2 py-1 rounded-md font-medium border border-[var(--border)] hover:bg-[var(--secondary)]">↺</button>
+              <select id="selSpeed" class="px-1.5 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] font-mono">
+                <option value="0.5">0.5×</option>
+                <option value="1" selected>1×</option>
+                <option value="2">2×</option>
+              </select>
+            </div>
+            <div class="flex items-center gap-3 font-mono tabular-nums">
+              <span>Trip: <strong id="simTrip">0/6</strong></span>
+              <span>Bawa: <strong id="simCarry">0</strong></span>
+              <span>Skor dasar: <strong id="simScore" class="text-[var(--success)]">0 pts</strong></span>
+            </div>
+          </div>
+          <!-- Scrubber -->
+          <div class="flex items-center gap-2">
+            <span id="simClock" class="font-mono tabular-nums text-[var(--muted-foreground)] w-10">0.0s</span>
+            <input id="simScrub" type="range" min="0" max="1000" value="0" class="flex-1 accent-[var(--primary)]" />
+            <span id="simDur" class="font-mono tabular-nums text-[var(--muted-foreground)] w-10 text-right">0.0s</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Sidebar -->
+      <aside class="xl:col-span-4 space-y-4">
+
+        <!-- Contextual Detail Panel -->
+        <div id="specCard" class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-2.5 text-xs shadow-sm"></div>
+
+        <!-- Quick Focus Buttons (Arena view) -->
+        <div id="focusCard" class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-2.5 text-xs shadow-sm">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-semibold">Lompat ke Area Arena</h2>
+            <span class="text-[var(--muted-foreground)]">Animasi halus</span>
+          </div>
+          <div class="grid grid-cols-2 gap-1.5">
+            <button data-focus="all" class="focus-btn px-2.5 py-1.5 rounded-lg border border-[var(--border)] hover:bg-[var(--secondary)] text-left font-medium">Seluruh Arena</button>
+            <button data-focus="pantry" class="focus-btn px-2.5 py-1.5 rounded-lg border border-[var(--border)] hover:bg-[var(--secondary)] text-left font-medium">Pantry &amp; Batas</button>
+            <button data-focus="launchpad" class="focus-btn px-2.5 py-1.5 rounded-lg border border-[var(--border)] hover:bg-[var(--secondary)] text-left font-medium">Launchpad (5×5m)</button>
+            <button data-focus="icmaker" class="focus-btn px-2.5 py-1.5 rounded-lg border border-[var(--border)] hover:bg-[var(--secondary)] text-left font-medium">IC Maker</button>
+            <button data-focus="oven" class="focus-btn px-2.5 py-1.5 rounded-lg border border-[var(--border)] hover:bg-[var(--secondary)] text-left font-medium">Oven &amp; Drop</button>
+            <button data-focus="serving" class="focus-btn px-2.5 py-1.5 rounded-lg border border-[var(--border)] hover:bg-[var(--secondary)] text-left font-medium">Serving Counter</button>
+          </div>
+        </div>
+
+        <!-- MTOW Weight Calculator -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-2.5 text-xs shadow-sm">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-semibold">Cek Berat MTOW (≤ 2.5 kg)</h2>
+            <span id="mtowBadge" class="px-2 py-0.5 rounded-full font-mono font-semibold text-xs"></span>
+          </div>
+          <div class="space-y-2">
+            <label class="flex items-center justify-between gap-2">
+              <span class="text-[var(--muted-foreground)]">Drone + mekanisme + VTX (g)</span>
+              <input id="wDrone" type="number" min="200" max="2400" step="50" value="1500" class="w-20 px-2 py-1 rounded border border-[var(--border)] bg-[var(--background)] text-right font-mono tabular-nums" />
+            </label>
+            <label class="flex items-center justify-between gap-2">
+              <span class="text-[var(--muted-foreground)]">Beanbag 85g (hijau/merah)</span>
+              <div class="flex items-center gap-1.5">
+                <input id="cBeanbag" type="range" min="0" max="6" value="3" class="w-20 accent-[var(--primary)]" />
+                <span id="cBeanbagVal" class="w-5 text-right font-mono tabular-nums">3</span>
+              </div>
+            </label>
+            <label class="flex items-center justify-between gap-2">
+              <span class="text-[var(--muted-foreground)]">Foam ball 42g</span>
+              <div class="flex items-center gap-1.5">
+                <input id="cBall" type="range" min="0" max="6" value="0" class="w-20 accent-[var(--primary)]" />
+                <span id="cBallVal" class="w-5 text-right font-mono tabular-nums">0</span>
+              </div>
+            </label>
+            <label class="flex items-center justify-between gap-2">
+              <span class="text-[var(--muted-foreground)]">Cube beanbag 30g</span>
+              <div class="flex items-center gap-1.5">
+                <input id="cCube" type="range" min="0" max="6" value="0" class="w-20 accent-[var(--primary)]" />
+                <span id="cCubeVal" class="w-5 text-right font-mono tabular-nums">0</span>
+              </div>
+            </label>
+            <label class="flex items-center justify-between gap-2">
+              <span class="text-[var(--muted-foreground)]">Berat carrier / unit (≤250g)</span>
+              <div class="flex items-center gap-1.5">
+                <input id="wCarrier" type="range" min="0" max="250" step="10" value="40" class="w-20 accent-[var(--primary)]" />
+                <span id="wCarrierVal" class="w-10 text-right font-mono tabular-nums">40g</span>
+              </div>
+            </label>
+          </div>
+          <div class="pt-2 border-t border-[var(--border)] flex items-center justify-between font-mono tabular-nums">
+            <span class="text-[var(--muted-foreground)]">Total estimasi:</span>
+            <strong id="mtowTotal">1875 g / 2500 g</strong>
+          </div>
+          <div class="w-full h-2.5 rounded-full bg-[var(--background)] border border-[var(--border)] overflow-hidden">
+            <div id="mtowBar" class="h-full transition-all duration-150"></div>
+          </div>
+          <p class="text-[var(--muted-foreground)] leading-snug">
+            Wajib ≤ 2.5 kg termasuk kapasitas maksimum payload &amp; carrier. Tiap carrier maks 20 cm, 1 payload/carrier.
+          </p>
+        </div>
+
+        <!-- VTX Quick Reminder -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-1.5 text-xs shadow-sm">
+          <h2 class="text-sm font-semibold">Ringkasan VTX &amp; Aturan Kunci</h2>
+          <div class="grid grid-cols-2 gap-x-3 gap-y-1 text-[var(--muted-foreground)]">
+            <span>• <strong class="text-[var(--foreground)]">Digital only</strong> (analog DQ)</span>
+            <span>• <strong class="text-[var(--foreground)]">≤ 100 mW</strong> cap</span>
+            <span>• <strong class="text-[var(--foreground)]">1 VTX</strong> / drone</span>
+            <span>• <strong class="text-[var(--foreground)]">RaceBand</strong> panitia</span>
+            <span>• <strong class="text-[var(--foreground)]">≤ 1 cm</strong> dr lantai</span>
+            <span>• <strong class="text-[var(--foreground)]">&lt; 1 m</strong> ukuran drone</span>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Bottom Legend Note -->
+    <footer class="bg-[var(--card)] border border-[var(--border)] rounded-xl px-4 py-3 text-xs text-[var(--muted-foreground)] grid grid-cols-1 md:grid-cols-3 gap-3 leading-relaxed">
+      <div>
+        <strong class="text-[var(--foreground)]">Skala &amp; Tembok Arena (Hal. 11)</strong><br />
+        Diagram resmi tertulis <em>"not drawn to scale &amp; subject to change"</em>. Celah tembok dibuat ≥3 m agar rute valid tanpa melewati atas tembok. Gunakan slider <em>Tembok</em> untuk melihat di baliknya.
+      </div>
+      <div>
+        <strong class="text-[var(--foreground)]">Aturan "Masak" &amp; Trip (Hal. 12–13)</strong><br />
+        1 green beanbag di IC Maker → izin 1 foam ball. 1 red beanbag di Oven → izin 1 cube beanbag. Setiap lewat garis merah keluar Pantry = 1 trip (batas 6 trip).
+      </div>
+      <div>
+        <strong class="text-[var(--foreground)]">Penilaian Misi (40% Total, Hal. 20–21)</strong><br />
+        Regular beanbag: +1 pt · Foam ball / cube: +2 pt · Bonus per order Serving Counter lengkap: +2 pt. Payload salah lokasi diabaikan (tidak minus).
+      </div>
+    </footer>
+  </div>
+
+<script>
+(function () {
+  const canvas = document.getElementById('sceneCanvas');
+  const ctx = canvas.getContext('2d');
+  const miniCanvas = document.getElementById('minimapCanvas');
+  const mctx = miniCanvas.getContext('2d');
+
+  // --- Theme Palette ---
+  function getTheme() {
+    const cs = getComputedStyle(document.documentElement);
+    const isLight = document.documentElement.classList.contains('light');
+    return {
+      isLight,
+      bgTop: isLight ? '#eef2f7' : '#0b1220',
+      bgBot: isLight ? '#dce4ee' : '#131d31',
+      card: cs.getPropertyValue('--card').trim() || (isLight ? '#ffffff' : '#1e293b'),
+      fg: cs.getPropertyValue('--foreground').trim() || (isLight ? '#0f172a' : '#f1f5f9'),
+      muted: cs.getPropertyValue('--muted-foreground').trim() || (isLight ? '#475569' : '#94a3b8'),
+      border: cs.getPropertyValue('--border').trim() || (isLight ? '#cbd5e1' : '#334155'),
+      grid: isLight ? 'rgba(15,23,42,0.08)' : 'rgba(241,245,249,0.07)',
+      gridMajor: isLight ? 'rgba(15,23,42,0.18)' : 'rgba(241,245,249,0.17)',
+      plinthSide: isLight ? '#94a3b8' : '#1e293b',
+      plinthFront: isLight ? '#64748b' : '#0f172a',
+      floorBase: isLight ? '#edf2f7' : '#192338',
+      wallTop: isLight ? '#475569' : '#64748b',
+      wallSide: isLight ? '#1e293b' : '#2a3954',
+      postColor: isLight ? '#0f172a' : '#94a3b8',
+      netPole: isLight ? '#475569' : '#64748b',
+      netLine: isLight ? 'rgba(51,65,85,0.28)' : 'rgba(148,163,184,0.25)',
+      netFill: isLight ? 'rgba(148,163,184,0.06)' : 'rgba(148,163,184,0.04)',
+      pantry: isLight ? '#f8d8ce' : '#4a2f2a',
+      launchpad: isLight ? '#bce3a3' : '#234426',
+      icmaker: isLight ? '#cde7ff' : '#183a58',
+      oven: isLight ? '#f9f2c2' : '#47401a',
+      serving: isLight ? '#ead7f5' : '#3c274d',
+      pickupZone: isLight ? '#2563eb' : '#1d4ed8',
+      pickupBorder: isLight ? '#dbeafe' : '#93c5fd',
+      dropYellow: isLight ? '#facc15' : '#ca8a04',
+      dropOrange: isLight ? '#f59e0b' : '#d97706',
+      greenBag: '#16a34a',
+      greenTop: '#22c55e',
+      redBag: '#dc2626',
+      redTop: '#ef4444',
+      foamBall: isLight ? '#e2e8f0' : '#cbd5e1',
+      cubeBag: isLight ? '#64748b' : '#7c8ea6',
+      redLine: '#ef4444',
+      warning: '#f59e0b',
+      link: isLight ? '#0284c7' : '#38bdf8',
+      labelBg: isLight ? 'rgba(255,255,255,0.90)' : 'rgba(15,23,42,0.88)',
+      shadow: isLight ? 'rgba(15,23,42,0.18)' : 'rgba(0,0,0,0.40)',
+    };
+  }
+  let T = getTheme();
+
+  // --- App State ---
+  let currentView = 'arena';
+  let simMode = 'multi';
+  let simPlaying = true;
+  let simTime = 0;
+  let simSpeed = 1;
+  let wallAlpha = 0.85;
+  let camTiltDeg = 35;
+
+  // Mechanism tab drop state (each slot: { dropped: bool, y: 0..dropDist, v: 0 })
+  const mechSlots = [
+    { type: 'green', dropped: false, dy: 0, vy: 0 },
+    { type: 'ball', dropped: false, dy: 0, vy: 0 },
+    { type: 'cube', dropped: false, dy: 0, vy: 0 },
+  ];
+
+  // Camera with smooth interpolation
+  const cam = { yaw: -0.42, pitch: 0.68, dist: 28.5, tx: 0, ty: 0.5, tz: 0 };
+  const targetCam = { ...cam };
+
+  function setTarget(yaw, pitch, dist, tx, ty, tz, instant = false) {
+    targetCam.yaw = yaw; targetCam.pitch = pitch; targetCam.dist = dist;
+    targetCam.tx = tx; targetCam.ty = ty; targetCam.tz = tz;
+    if (instant) Object.assign(cam, targetCam);
+  }
+
+  function setCameraPreset(preset, instant = false) {
+    if (currentView === 'arena') {
+      if (preset === 'top') setTarget(0, 1.545, 30.5, 0, 0.2, 0, instant);
+      else if (preset === 'low') setTarget(-0.56, 0.28, 23.5, 0, 1.1, 0, instant);
+      else setTarget(-0.42, 0.68, 28.5, 0, 0.5, 0, instant);
+    } else if (currentView === 'mechanism') {
+      if (preset === 'top') setTarget(0, 1.52, 1.75, 0, 0.25, 0, instant);
+      else if (preset === 'low') setTarget(-0.35, 0.18, 1.48, 0, 0.25, 0, instant);
+      else setTarget(-0.52, 0.36, 1.55, 0, 0.24, 0, instant);
+    } else if (currentView === 'payloads') {
+      if (preset === 'top') setTarget(0, 1.545, 1.65, 0, 0.08, 0, instant);
+      else if (preset === 'low') setTarget(-0.45, 0.22, 1.25, 0, 0.12, 0, instant);
+      else setTarget(-0.50, 0.48, 1.48, 0, 0.12, 0, instant);
+    } else {
+      if (preset === 'top') setTarget(0, 1.545, 3.25, 0, 0.05, 0, instant);
+      else if (preset === 'low') setTarget(-0.52, 0.32, 2.75, 0, 0.08, 0, instant);
+      else setTarget(-0.45, 0.68, 3.15, 0, 0.06, 0, instant);
+    }
+  }
+
+  function focusArenaZone(zone) {
+    if (currentView !== 'arena') return;
+    if (zone === 'all') setCameraPreset('iso');
+    else if (zone === 'pantry') setTarget(-0.22, 0.56, 14.5, -2.5, 0.3, 7.2);
+    else if (zone === 'launchpad') setTarget(0.32, 0.58, 11.5, 7.5, 0.4, 7.5);
+    else if (zone === 'icmaker') setTarget(-0.45, 0.66, 12.0, -7.0, 0.3, -5.5);
+    else if (zone === 'oven') setTarget(0.45, 0.62, 12.5, 7.4, 0.3, 0.6);
+    else if (zone === 'serving') setTarget(0.0, 0.54, 12.0, 0.2, 0.3, -8.0);
+  }
+
+  // --- Color Utilities ---
+  function parseHex(h) {
+    const s = h.replace('#', '');
+    if (s.length !== 6) return [128, 128, 128];
+    return [parseInt(s.slice(0, 2), 16), parseInt(s.slice(2, 4), 16), parseInt(s.slice(4, 6), 16)];
+  }
+  function shadeColor(color, factor) {
+    if (!color.startsWith('#')) return color;
+    const [r, g, b] = parseHex(color);
+    return `rgb(${Math.max(0, Math.min(255, Math.round(r * factor)))},${Math.max(0, Math.min(255, Math.round(g * factor)))},${Math.max(0, Math.min(255, Math.round(b * factor)))})`;
+  }
+
+  // --- Projection Engine ---
+  let W = 800, H = 520, dpr = 1;
+  let camState = null;
+
+  function resize() {
+    const rect = canvas.parentElement.getBoundingClientRect();
+    W = Math.max(200, Math.floor(rect.width));
+    H = Math.max(200, Math.floor(rect.height));
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function updateCamBasis() {
+    const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+    const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);
+    camState = {
+      cx: cam.tx + cam.dist * cp * sy,
+      cy: cam.ty + cam.dist * sp,
+      cz: cam.tz + cam.dist * cp * cy,
+      fx: -cp * sy, fy: -sp, fz: -cp * cy,
+      rx: cy, ry: 0, rz: -sy,
+      ux: -sp * sy, uy: cp, uz: -sp * cy,
+      focal: Math.min(W, H) * 1.15
+    };
+  }
+
+  function proj(x, y, z) {
+    const c = camState;
+    const vx = x - c.cx, vy = y - c.cy, vz = z - c.cz;
+    const rz = vx * c.fx + vy * c.fy + vz * c.fz;
+    if (rz <= 0.06) return null;
+    const rx = vx * c.rx + vy * c.ry + vz * c.rz;
+    const ry = vx * c.ux + vy * c.uy + vz * c.uz;
+    const s = c.focal / rz;
+    return { x: W * 0.5 + rx * s, y: H * 0.5 - ry * s, z: rz, s };
+  }
+
+  // Two-point lighting (key + fill)
+  const LX = 0.45, LY = 0.82, LZ = 0.35;
+  let cmds = [];
+
+  function pushPoly(pts3, fill, stroke, lineWidth = 0.8, bias = 0, shade = true, alpha = 1) {
+    if (alpha <= 0.01) return;
+    const p2 = [];
+    let zSum = 0;
+    for (let i = 0; i < pts3.length; i++) {
+      const p = proj(pts3[i][0], pts3[i][1], pts3[i][2]);
+      if (!p) return;
+      p2.push(p);
+      zSum += p.z;
+    }
+    let col = fill;
+    if (shade && pts3.length >= 3 && fill.startsWith('#')) {
+      const a = pts3[0], b = pts3[1], c = pts3[2];
+      const e1x = b[0] - a[0], e1y = b[1] - a[1], e1z = b[2] - a[2];
+      const e2x = c[0] - a[0], e2y = c[1] - a[1], e2z = c[2] - a[2];
+      let nx = e1y * e2z - e1z * e2y;
+      let ny = e1z * e2x - e1x * e2z;
+      let nz = e1x * e2y - e1y * e2x;
+      const len = Math.hypot(nx, ny, nz) || 1;
+      nx /= len; ny /= len; nz /= len;
+      const dot = Math.max(0, nx * LX + ny * LY + nz * LZ);
+      const back = Math.max(0, -(nx * LX + ny * LY + nz * LZ));
+      const mult = 0.70 + dot * 0.38 + back * 0.14;
+      col = shadeColor(fill, mult);
+    }
+    cmds.push({ type: 'poly', z: zSum / pts3.length + bias, p2, col, stroke, lineWidth, alpha });
+  }
+
+  function pushBox(x, y, z, w, h, d, color, stroke = 'rgba(0,0,0,0.20)', bias = 0, topColor = null, alpha = 1, bottomFace = false) {
+    if (alpha <= 0.01) return;
+    const hw = w * 0.5, hd = d * 0.5;
+    const x0 = x - hw, x1 = x + hw, y0 = y, y1 = y + h, z0 = z - hd, z1 = z + hd;
+    const v = [
+      [x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1],
+      [x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]
+    ];
+    const faces = [
+      { idx: [4, 5, 6, 7], n: [0, 1, 0], c: topColor || color },
+      { idx: [3, 2, 6, 7], n: [0, 0, 1], c: color },
+      { idx: [1, 0, 4, 5], n: [0, 0, -1], c: color },
+      { idx: [2, 1, 5, 6], n: [1, 0, 0], c: color },
+      { idx: [0, 3, 7, 4], n: [-1, 0, 0], c: color }
+    ];
+    if (bottomFace) faces.push({ idx: [0, 1, 2, 3], n: [0, -1, 0], c: color });
+    for (const f of faces) {
+      const p0 = v[f.idx[0]];
+      const dot = (camState.cx - p0[0]) * f.n[0] + (camState.cy - p0[1]) * f.n[1] + (camState.cz - p0[2]) * f.n[2];
+      if (dot > 0) pushPoly(f.idx.map(i => v[i]), f.c, stroke, 0.7, bias, true, alpha);
+    }
+  }
+
+  // Plump beveled cushion beanbag shape
+  function pushBeanbag(x, y, z, w, h, color, topColor, bias = 0) {
+    // Contact shadow
+    pushCircleFill(x, y + 0.002, z, w * 0.54, T.shadow, bias + 4);
+    // Main soft body + slightly inset pillowed top
+    pushBox(x, y, z, w, h * 0.72, w, color, 'rgba(0,0,0,0.28)', bias, topColor);
+    pushBox(x, y + h * 0.68, z, w * 0.76, h * 0.34, w * 0.76, topColor, 'rgba(0,0,0,0.14)', bias - 0.5, topColor);
+  }
+
+  function pushFloorRect(x0, z0, x1, z1, color, stroke = null, lw = 1, bias = 100, alpha = 1, y = 0.004) {
+    pushPoly([[x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1]], color, stroke, lw, bias, false, alpha);
+  }
+
+  function pushLine(a, b, stroke, lw = 1.2, dash = null, bias = 0, alpha = 1) {
+    const p1 = proj(a[0], a[1], a[2]);
+    const p2 = proj(b[0], b[1], b[2]);
+    if (!p1 || !p2) return;
+    cmds.push({ type: 'line', z: (p1.z + p2.z) * 0.5 + bias, p1, p2, stroke, lw, dash, alpha });
+  }
+
+  function pushSphere(x, y, z, r, color, stroke = 'rgba(0,0,0,0.25)', bias = 0, shadowFloorY = null) {
+    if (shadowFloorY !== null && y >= shadowFloorY) {
+      const dist = Math.max(0, y - shadowFloorY);
+      const sr = r * (0.9 + Math.min(0.6, dist * 0.4));
+      pushCircleFill(x, shadowFloorY + 0.003, z, sr, T.shadow, bias + 6, Math.max(0.18, 1 - dist * 0.4));
+    }
+    const p = proj(x, y, z);
+    if (!p) return;
+    const rp = Math.max(2.4, r * p.s);
+    cmds.push({ type: 'sphere', z: p.z + bias, p, rp, color, stroke });
+  }
+
+  function pushCircleFloor(cx, cz, r, stroke, lw = 1.2, dash = [4, 4], bias = 40, y = 0.012) {
+    const segs = 40;
+    for (let i = 0; i < segs; i++) {
+      const a0 = (i / segs) * Math.PI * 2;
+      const a1 = ((i + 1) / segs) * Math.PI * 2;
+      pushLine([cx + Math.cos(a0) * r, y, cz + Math.sin(a0) * r], [cx + Math.cos(a1) * r, y, cz + Math.sin(a1) * r], stroke, lw, dash, bias);
+    }
+  }
+
+  function pushCircleFill(cx, y, cz, r, color, bias = 80, alpha = 1) {
+    const segs = 16;
+    const pts = [];
+    for (let i = 0; i < segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      pts.push([cx + Math.cos(a) * r, y, cz + Math.sin(a) * r]);
+    }
+    pushPoly(pts, color, null, 0, bias, false, alpha);
+  }
+
+  function pushCross(x, z, size, color, bias = 25, y = 0.016) {
+    pushLine([x - size, y, z - size], [x + size, y, z + size], color, 2.2, null, bias);
+    pushLine([x + size, y, z - size], [x - size, y, z + size], color, 2.2, null, bias);
+  }
+
+  function pushLabel(x, y, z, text, sub = '', color = null, bias = -25) {
+    const p = proj(x, y, z);
+    if (!p) return;
+    cmds.push({ type: 'label', z: p.z + bias, p, text, sub, color: color || T.fg });
+  }
+
+  function pushDimLine(a, b, label, offset = 0.16, bias = -8) {
+    pushLine(a, b, T.muted, 1.3, null, bias);
+    // end ticks
+    pushLine([a[0], a[1] - 0.04, a[2]], [a[0], a[1] + 0.06, a[2]], T.muted, 1.2, null, bias);
+    pushLine([b[0], b[1] - 0.04, b[2]], [b[0], b[1] + 0.06, b[2]], T.muted, 1.2, null, bias);
+    pushLabel((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5 + offset, (a[2] + b[2]) * 0.5, label, '', T.fg, bias - 2);
+  }
+
+  function flushCmds() {
+    cmds.sort((a, b) => b.z - a.z);
+    for (const c of cmds) {
+      if (c.type === 'poly') {
+        ctx.save();
+        if (c.alpha < 1) ctx.globalAlpha = c.alpha;
+        ctx.beginPath();
+        ctx.moveTo(c.p2[0].x, c.p2[0].y);
+        for (let i = 1; i < c.p2.length; i++) ctx.lineTo(c.p2[i].x, c.p2[i].y);
+        ctx.closePath();
+        ctx.fillStyle = c.col;
+        ctx.fill();
+        if (c.stroke) {
+          ctx.strokeStyle = c.stroke;
+          ctx.lineWidth = c.lineWidth;
+          ctx.stroke();
+        }
+        ctx.restore();
+      } else if (c.type === 'line') {
+        ctx.save();
+        if (c.alpha < 1) ctx.globalAlpha = c.alpha;
+        ctx.beginPath();
+        if (c.dash) ctx.setLineDash(c.dash);
+        ctx.moveTo(c.p1.x, c.p1.y);
+        ctx.lineTo(c.p2.x, c.p2.y);
+        ctx.strokeStyle = c.stroke;
+        ctx.lineWidth = c.lw;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+        ctx.restore();
+      } else if (c.type === 'sphere') {
+        const g = ctx.createRadialGradient(
+          c.p.x - c.rp * 0.34, c.p.y - c.rp * 0.34, c.rp * 0.08,
+          c.p.x, c.p.y, c.rp
+        );
+        g.addColorStop(0, shadeColor(c.color, 1.38));
+        g.addColorStop(0.55, c.color);
+        g.addColorStop(1, shadeColor(c.color, 0.52));
+        ctx.beginPath();
+        ctx.arc(c.p.x, c.p.y, c.rp, 0, Math.PI * 2);
+        ctx.fillStyle = g;
+        ctx.fill();
+        if (c.stroke) {
+          ctx.strokeStyle = c.stroke;
+          ctx.lineWidth = 0.7;
+          ctx.stroke();
+        }
+      } else if (c.type === 'label') {
+        ctx.save();
+        ctx.font = '600 10.5px ui-sans-serif, system-ui, sans-serif';
+        const w1 = ctx.measureText(c.text).width;
+        let w2 = 0;
+        if (c.sub) {
+          ctx.font = '500 9.5px ui-monospace, SFMono-Regular, monospace';
+          w2 = ctx.measureText(c.sub).width;
+        }
+        const bw = Math.max(w1, w2) + 12;
+        const bh = c.sub ? 28 : 18;
+        const bx = c.p.x - bw * 0.5;
+        const by = c.p.y - bh * 0.5;
+        ctx.fillStyle = T.labelBg;
+        ctx.strokeStyle = T.border;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(bx, by, bw, bh, 5);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = c.color;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = '600 10.5px ui-sans-serif, system-ui, sans-serif';
+        ctx.fillText(c.text, c.p.x, c.sub ? by + 9.5 : by + bh * 0.5 + 0.5);
+        if (c.sub) {
+          ctx.fillStyle = T.muted;
+          ctx.font = '500 9.5px ui-monospace, SFMono-Regular, monospace';
+          ctx.fillText(c.sub, c.p.x, by + 20.5);
+        }
+        ctx.restore();
+      }
+    }
+    cmds = [];
+  }
+
+  // --- Arena Geometry Constants ---
+  const PANTRY_PICKUP = { x: -2.5, z: 7.5 };
+  const ICM_PICKUP = { x: -7.0, z: -7.0 };
+  const ICM_DROP = { x: -7.0, z: -3.5 };
+  const OVEN_DROP = { x: 7.5, z: -1.0 };
+  const OVEN_PICKUP = { x: 7.5, z: 2.2 };
+  const SERVING_Z = -8.2;
+  const SERVING_BOXES = Array.from({ length: 6 }, (_, i) => ({
+    x: (i - 2.5) * 0.85,
+    z: SERVING_Z,
+    want: i < 3 ? 'ball' : 'cube'
+  }));
+
+  const WALL_H = 3.0;
+  const WALLS = [
+    { x: 1.75, z: 4.88, w: 16.5, d: 0.24, h: WALL_H }, // Pantry divider (leaves 3.5m left gap)
+    { x: -4.0, z: -6.6, w: 0.24, d: 6.8, h: WALL_H },  // IC Maker east wall
+    { x: 1.1, z: -5.0, w: 10.2, d: 0.24, h: WALL_H },  // Serving Counter south wall (leaves 3.8m east gap)
+    { x: 3.8, z: 1.75, w: 0.24, d: 6.5, h: WALL_H }    // Oven west wall (leaves 3.5m north gap)
+  ];
+
+  // --- Simulation Timelines ---
+  function buildSimMulti() {
+    const seq = [];
+    const add = (dt, x, y, z, trip, carry, action, extra = {}) => {
+      const prevT = seq.length ? seq[seq.length - 1].t : 0;
+      seq.push({ t: prevT + dt, x, y, z, trip, carry: [...carry], action, ...extra });
+    };
+    const G = 'green', R = 'red', B = 'ball', C = 'cube';
+
+    add(0, 7.5, 0.14, 7.5, 0, [], 'Start di Launchpad (5×5m)');
+    add(1.8, -2.5, 1.45, 7.5, 0, [], 'Terbang ke Pickup Pantry (2×2m)');
+    add(1.1, -2.5, 0.22, 7.5, 0, [G, G, G], 'Ambil 3 Green Beanbag sekaligus (multi)');
+    add(1.1, -8.2, 1.5, 7.5, 0, [G, G, G], 'Menuju celah kiri (≥3.5m)');
+    add(1.2, -8.2, 1.55, 2.5, 1, [G, G, G], 'Lewat garis merah → TRIP 1/6');
+    add(1.5, -7.0, 1.35, -3.5, 1, [G, G, G], 'Hover di atas Drop Zone IC Maker');
+    add(0.85, -7.0, 1.3, -3.5, 1, [G, G], 'Drop Green #1 di udara (1 per 1)', { drop: { type: G, x: -7.28, z: -3.66, pts: 1 } });
+    add(0.85, -7.0, 1.3, -3.5, 1, [G], 'Drop Green #2 di udara (1 per 1)', { drop: { type: G, x: -6.72, z: -3.66, pts: 1 } });
+    add(0.85, -7.0, 1.3, -3.5, 1, [], 'Drop Green #3 → izin 3 Foam Ball terbuka!', { drop: { type: G, x: -7.0, z: -3.22, pts: 1 } });
+    add(1.1, -7.0, 0.22, -7.0, 1, [B, B, B], 'Ambil 3 Foam Ball sekaligus (multi)');
+    add(1.3, -5.8, 1.5, -1.8, 1, [B, B, B], 'Keluar IC Maker ke koridor tengah');
+    add(1.8, 7.8, 1.5, -3.2, 1, [B, B, B], 'Menuju celah timur (≥3.8m)');
+    add(1.0, 7.8, 1.5, -8.2, 1, [B, B, B], 'Masuk area Serving Counter');
+    add(1.5, SERVING_BOXES[0].x, 1.35, SERVING_Z, 1, [B, B], 'Drop SC1 di udara (+2 pt)', { drop: { type: B, x: SERVING_BOXES[0].x, z: SERVING_Z, pts: 2 } });
+    add(0.95, SERVING_BOXES[1].x, 1.35, SERVING_Z, 1, [B], 'Drop SC2 di udara (+2 pt)', { drop: { type: B, x: SERVING_BOXES[1].x, z: SERVING_Z, pts: 2 } });
+    add(0.95, SERVING_BOXES[2].x, 1.35, SERVING_Z, 1, [], 'Drop SC3 di udara (+2 pt)', { drop: { type: B, x: SERVING_BOXES[2].x, z: SERVING_Z, pts: 2 } });
+    add(1.5, 7.8, 1.5, -8.2, 1, [], 'Keluar via celah timur');
+    add(1.0, 7.8, 1.5, -3.2, 1, [], 'Balik melalui koridor tengah');
+    add(1.8, -8.2, 1.5, -2.0, 1, [], 'Balik ke Pantry (tidak dihitung trip)');
+    add(1.5, -8.2, 1.5, 7.5, 1, [], 'Masuk kembali ke Pantry');
+    add(1.3, -2.5, 0.22, 7.5, 1, [R, R, R], 'Ambil 3 Red Beanbag sekaligus (multi)');
+    add(1.1, -8.2, 1.5, 7.5, 1, [R, R, R], 'Menuju celah kiri');
+    add(1.2, -8.2, 1.55, 2.5, 2, [R, R, R], 'Lewat garis merah → TRIP 2/6');
+    add(2.0, 1.2, 1.5, -3.2, 2, [R, R, R], 'Menuju Oven');
+    add(1.4, 7.5, 1.35, -1.0, 2, [R, R], 'Drop Red #1 di udara (+1 pt)', { drop: { type: R, x: 7.22, z: -1.16, pts: 1 } });
+    add(0.85, 7.5, 1.35, -1.0, 2, [R], 'Drop Red #2 di udara (+1 pt)', { drop: { type: R, x: 7.78, z: -1.16, pts: 1 } });
+    add(0.85, 7.5, 1.35, -1.0, 2, [], 'Drop Red #3 → izin 3 Cube terbuka!', { drop: { type: R, x: 7.5, z: -0.72, pts: 1 } });
+    add(1.1, 7.5, 0.22, 2.2, 2, [C, C, C], 'Ambil 3 Cube Beanbag sekaligus (multi)');
+    add(1.4, 7.8, 1.5, -3.2, 2, [C, C, C], 'Keluar utara ke Serving Counter');
+    add(1.0, 7.8, 1.5, -8.2, 2, [C, C, C], 'Masuk area Serving Counter');
+    add(1.4, SERVING_BOXES[3].x, 1.35, SERVING_Z, 2, [C, C], 'Drop SC4 di udara (+2 pt)', { drop: { type: C, x: SERVING_BOXES[3].x, z: SERVING_Z, pts: 2 } });
+    add(0.95, SERVING_BOXES[4].x, 1.35, SERVING_Z, 2, [C], 'Drop SC5 di udara (+2 pt)', { drop: { type: C, x: SERVING_BOXES[4].x, z: SERVING_Z, pts: 2 } });
+    add(0.95, SERVING_BOXES[5].x, 1.35, SERVING_Z, 2, [], 'Drop SC6 → SELESAI baru 2 TRIP!', { drop: { type: C, x: SERVING_BOXES[5].x, z: SERVING_Z, pts: 2 } });
+    add(2.2, SERVING_BOXES[5].x, 1.35, SERVING_Z, 2, [], '18 base pts dalam 2 trip! Sisa 4 trip buat 12 payload lain.');
+    return seq;
+  }
+
+  function buildSimSingle() {
+    const seq = [];
+    const add = (dt, x, y, z, trip, carry, action, extra = {}) => {
+      const prevT = seq.length ? seq[seq.length - 1].t : 0;
+      seq.push({ t: prevT + dt, x, y, z, trip, carry: [...carry], action, ...extra });
+    };
+    const G = 'green', R = 'red', B = 'ball', C = 'cube';
+
+    add(0, 7.5, 0.14, 7.5, 0, [], 'Start di Launchpad (mode 1-by-1)');
+    for (let k = 0; k < 3; k++) {
+      const trip = k + 1;
+      const isGreen = (k % 2 === 0);
+      add(1.1, -2.5, 0.24, 7.5, trip - 1, [isGreen ? G : R], `Ambil cuma 1 ${isGreen ? 'Green' : 'Red'} beanbag`);
+      add(0.8, -8.2, 1.5, 7.5, trip - 1, [isGreen ? G : R], 'Keluar lewat celah kiri');
+      add(0.8, -8.2, 1.5, 2.0, trip, [isGreen ? G : R], `Lewat garis merah → TRIP ${trip}/6`);
+      if (isGreen) {
+        add(1.0, -7.0, 1.3, -3.5, trip, [], 'Drop 1 Green', { drop: { type: G, x: -7.2 + k * 0.22, z: -3.5, pts: 1 } });
+        add(0.8, -7.0, 0.24, -7.0, trip, [B], 'Ambil cuma 1 Foam Ball');
+        add(1.2, -5.8, 1.5, -1.8, trip, [B], 'Lewat koridor tengah');
+        add(1.3, 7.8, 1.5, -3.2, trip, [B], 'Menuju celah timur');
+        add(0.8, 7.8, 1.5, -8.2, trip, [B], 'Masuk Serving Counter');
+        add(1.3, SERVING_BOXES[Math.floor(k / 2)].x, 1.35, SERVING_Z, trip, [], `Drop 1 Ball di SC${Math.floor(k / 2) + 1}`, { drop: { type: B, x: SERVING_BOXES[Math.floor(k / 2)].x, z: SERVING_Z, pts: 2 } });
+        add(1.1, 7.8, 1.5, -8.2, trip, [], 'Keluar via celah timur');
+        add(0.8, 7.8, 1.5, -3.2, trip, [], 'Kembali ke Pantry...');
+      } else {
+        add(1.1, 1.2, 1.5, -3.2, trip, [R], 'Menuju Oven');
+        add(1.0, 7.5, 1.3, -1.0, trip, [], 'Drop 1 Red', { drop: { type: R, x: 7.5, z: -1.0, pts: 1 } });
+        add(0.8, 7.5, 0.24, 2.2, trip, [C], 'Ambil cuma 1 Cube');
+        add(1.0, 7.8, 1.5, -3.2, trip, [C], 'Keluar utara');
+        add(0.8, 7.8, 1.5, -8.2, trip, [C], 'Masuk Serving Counter');
+        add(1.2, SERVING_BOXES[3].x, 1.35, SERVING_Z, trip, [], 'Drop 1 Cube di SC4', { drop: { type: C, x: SERVING_BOXES[3].x, z: SERVING_Z, pts: 2 } });
+        add(1.1, 7.8, 1.5, -8.2, trip, [], 'Keluar via celah timur');
+        add(0.8, 7.8, 1.5, -3.2, trip, [], 'Kembali ke Pantry...');
+      }
+      add(1.5, -8.2, 1.5, 7.5, trip, [], 'Balik ke Pantry ambil 1 lagi...');
+    }
+    add(1.0, -8.2, 1.5, 2.0, 6, [R], 'Trip 4–6 habis cuma bawa 1-1!');
+    add(1.4, 7.5, 1.3, -1.0, 6, [], 'TRIP 6/6 HABIS! Sisa 6 beanbag tertinggal di Pantry!', {
+      drop: { type: R, x: 7.28, z: -0.74, pts: 1 },
+      bulkDrops: [
+        { type: G, x: -6.7, z: -3.2, pts: 1 },
+        { type: R, x: 7.76, z: -0.8, pts: 1 },
+        { type: B, x: SERVING_BOXES[2].x, z: SERVING_Z, pts: 2 },
+        { type: C, x: SERVING_BOXES[4].x, z: SERVING_Z, pts: 2 },
+        { type: C, x: SERVING_BOXES[5].x, z: SERVING_Z, pts: 2 },
+      ]
+    });
+    add(2.4, 7.5, 1.3, -1.0, 6, [], 'Mentok 6 trip: maks 6 beanbag (18 base pts) saja!');
+    return seq;
+  }
+
+  const SIM_MULTI = buildSimMulti();
+  const SIM_SINGLE = buildSimSingle();
+
+  function sampleSim(seq, t) {
+    const dur = seq[seq.length - 1].t;
+    const ct = Math.max(0, Math.min(dur, t % dur));
+    let i = 0;
+    while (i < seq.length - 2 && ct > seq[i + 1].t) i++;
+    const a = seq[i], b = seq[i + 1];
+    const span = Math.max(0.001, b.t - a.t);
+    const u = Math.max(0, Math.min(1, (ct - a.t) / span));
+    const s = u * u * (3 - 2 * u);
+
+    const dropped = [];
+    let score = 0;
+    for (let j = 0; j <= i; j++) {
+      if (seq[j].drop) {
+        const age = ct - seq[j].t;
+        const dropY = age < 0.45 ? Math.max(0.02, 1.15 - 0.5 * 11.2 * age * age) : 0.02;
+        dropped.push({ ...seq[j].drop, y: dropY });
+        score += seq[j].drop.pts;
+      }
+      if (seq[j].bulkDrops) {
+        for (const bd of seq[j].bulkDrops) {
+          dropped.push({ ...bd, y: 0.02 });
+          score += bd.pts;
+        }
+      }
+    }
+    const dx = b.x - a.x, dz = b.z - a.z;
+    const yaw = Math.hypot(dx, dz) > 0.15 ? Math.atan2(dx, -dz) : 0;
+    return {
+      x: a.x + dx * s,
+      y: a.y + (b.y - a.y) * s,
+      z: a.z + dz * s,
+      yaw,
+      trip: a.trip,
+      carry: a.carry,
+      action: b.action,
+      dropped,
+      score,
+      ct,
+      dur
+    };
+  }
+
+  // --- Rich 3D Drone Renderer ---
+  function drawDrone(x, y, z, scale, carry, rotorPhase, opts = {}) {
+    const {
+      droneYaw = 0,
+      showMaxRing = false,
+      showFov = false,
+      camTilt = 35,
+      slotOffset = null,
+      showCarrierRail = false,
+      shadowY = 0.005
+    } = opts;
+
+    const rot = (lx, lz) => {
+      const c = Math.cos(droneYaw), s = Math.sin(droneYaw);
+      return [x + lx * c - lz * s, z + lx * s + lz * c];
+    };
+
+    // Contact shadow
+    if (y > shadowY + 0.02 && shadowY !== null) {
+      const dist = Math.max(0, y - shadowY);
+      pushCircleFill(x, shadowY + 0.004, z, 0.36 * scale * (0.95 + Math.min(0.45, dist * 0.12)), T.shadow, 78, Math.max(0.16, 0.45 - dist * 0.08));
+    }
+    if (showMaxRing) {
+      pushCircleFloor(x, z, 0.50 * scale, T.warning, 1.5, [6, 4], 55, shadowY + 0.01);
+    }
+
+    const arm = 0.36 * scale;
+    const propR = 0.165 * scale;
+
+    // Central carbon frame + top LiPo battery pack
+    pushBox(x, y, z, 0.22 * scale, 0.055 * scale, 0.24 * scale, '#1e293b', '#020617', -10, '#334155');
+    pushBox(x, y + 0.055 * scale, z + 0.01 * scale, 0.11 * scale, 0.055 * scale, 0.18 * scale, '#0f172a', '#475569', -11, '#1e293b');
+    // Tiny GPS/antenna mast on back
+    const [ax, az] = rot(0, 0.11 * scale);
+    pushLine([ax, y + 0.05 * scale, az], [ax, y + 0.14 * scale, az], '#64748b', 1.6, null, -11);
+
+    // Front VTX camera pod (tilting)
+    const [nx, nz] = rot(0, -0.14 * scale);
+    pushBox(nx, y + 0.01 * scale, nz, 0.07 * scale, 0.05 * scale, 0.06 * scale, '#0284c7', '#0c4a6e', -12, '#38bdf8');
+
+    // Optional Camera FOV Cone
+    if (showFov && y > 0.2) {
+      const tiltRad = (camTilt * Math.PI) / 180;
+      const dist = Math.min(2.6 * scale, Math.max(0.9 * scale, y * 1.15));
+      const fwd = Math.cos(tiltRad) * dist;
+      const down = Math.sin(tiltRad) * dist;
+      const spread = 0.55 * dist;
+      const [c1x, c1z] = rot(-spread, -fwd - 0.14 * scale);
+      const [c2x, c2z] = rot(spread, -fwd - 0.14 * scale);
+      const [c3x, c3z] = rot(spread * 0.72, -fwd * 0.45 - 0.14 * scale);
+      const [c4x, c4z] = rot(-spread * 0.72, -fwd * 0.45 - 0.14 * scale);
+      const cy = Math.max(0.02, y - down);
+      const cy2 = Math.max(0.02, y - down * 1.18);
+      const origin = [nx, y + 0.03 * scale, nz];
+      pushLine(origin, [c1x, cy, c1z], 'rgba(56,189,248,0.55)', 1.1, [3, 3], -5);
+      pushLine(origin, [c2x, cy, c2z], 'rgba(56,189,248,0.55)', 1.1, [3, 3], -5);
+      pushLine(origin, [c3x, cy2, c3z], 'rgba(56,189,248,0.35)', 1.0, [3, 3], -5);
+      pushLine(origin, [c4x, cy2, c4z], 'rgba(56,189,248,0.35)', 1.0, [3, 3], -5);
+      pushPoly([[c1x, cy, c1z], [c2x, cy, c2z], [c3x, cy2, c3z], [c4x, cy2, c4z]], '#38bdf8', 'rgba(56,189,248,0.45)', 0.8, 25, false, 0.14);
+    }
+
+    // 4 Arms, motors, LEDs & translucent spinning rotor discs
+    const dirs = [[-1, -1, '#22c55e'], [1, -1, '#22c55e'], [-1, 1, '#ef4444'], [1, 1, '#ef4444']];
+    dirs.forEach(([dx, dz, led], idx) => {
+      const [mx, mz] = rot(dx * arm * 0.72, dz * arm * 0.72);
+      pushLine([x, y + 0.035 * scale, z], [mx, y + 0.035 * scale, mz], '#1e293b', Math.max(1.8, 3.0 * scale), null, -10);
+      pushBox(mx, y + 0.02 * scale, mz, 0.065 * scale, 0.06 * scale, 0.065 * scale, '#0f172a', '#64748b', -11, '#334155');
+      // Arm LED dot
+      pushSphere(mx, y + 0.015 * scale, mz, 0.016 * scale, led, null, -11);
+      // Translucent rotor blur disc
+      pushCircleFill(mx, y + 0.088 * scale, mz, propR, '#38bdf8', -12, rotorPhase === 0 ? 0.06 : 0.18);
+      pushCircleFloor(mx, mz, propR, rotorPhase === 0 ? '#475569' : '#38bdf8', 1.1, null, -12, y + 0.089 * scale);
+      // Spinning blade line
+      const a = rotorPhase + idx * 0.85;
+      const px = Math.cos(a) * propR, pz = Math.sin(a) * propR;
+      pushLine([mx - px, y + 0.092 * scale, mz - pz], [mx + px, y + 0.092 * scale, mz + pz], '#e0f2fe', Math.max(1.2, 1.8 * scale), null, -13);
+    });
+
+    // Under-belly 3-slot rail (shown in Mechanism tab)
+    if (showCarrierRail) {
+      const [r1x, r1z] = rot(-0.24 * scale, 0);
+      const [r2x, r2z] = rot(0.24 * scale, 0);
+      pushLine([r1x, y - 0.04 * scale, r1z], [r2x, y - 0.04 * scale, r2z], '#94a3b8', 3.4, null, -9);
+      // 3 slot blocks
+      [-0.20, 0, 0.20].forEach((ox, i) => {
+        const [sx, sz] = rot(ox * scale, 0);
+        const released = slotOffset && slotOffset[i] > 0.01;
+        pushBox(sx, y - 0.085 * scale, sz, 0.08 * scale, 0.045 * scale, 0.07 * scale,
+          released ? '#dc2626' : '#f59e0b', '#0f172a', -9, released ? '#ef4444' : '#fbbf24');
+      });
+    }
+
+    // Carried payloads
+    const n = carry.length;
+    for (let i = 0; i < n; i++) {
+      const dropDy = slotOffset ? slotOffset[i] : 0;
+      const ox = (n === 1 ? 0 : (i - (n - 1) * 0.5) * 0.20 * scale);
+      const [px, pz] = rot(ox, 0);
+      const py = y - 0.20 * scale - dropDy;
+      if (dropDy < 0.01) {
+        pushLine([px, y - 0.04 * scale, pz], [px, py + 0.06 * scale, pz], T.muted, 1.2, null, -8);
+      }
+      const t = carry[i];
+      if (showCarrierRail) {
+        // draw standardized thin carrier loop + bottom tray
+        pushLine([px - 0.03 * scale, py + 0.085 * scale, pz], [px + 0.03 * scale, py + 0.085 * scale, pz], '#38bdf8', 2.4, null, -9);
+        pushBox(px, py - 0.01 * scale, pz, 0.14 * scale, 0.012 * scale, 0.14 * scale, '#334155', '#0f172a', -9);
+        pushLine([px - 0.03 * scale, py + 0.085 * scale, pz], [px - 0.055 * scale, py, pz], '#cbd5e1', 1.2, null, -9);
+        pushLine([px + 0.03 * scale, py + 0.085 * scale, pz], [px + 0.055 * scale, py, pz], '#cbd5e1', 1.2, null, -9);
+      }
+      if (t === 'green') pushBeanbag(px, py, pz, 0.12 * scale, 0.038 * scale, T.greenBag, T.greenTop, -9);
+      else if (t === 'red') pushBeanbag(px, py, pz, 0.12 * scale, 0.038 * scale, T.redBag, T.redTop, -9);
+      else if (t === 'ball') pushSphere(px, py + 0.045 * scale, pz, 0.05 * scale, T.foamBall, '#334155', -9, showCarrierRail ? shadowY : null);
+      else if (t === 'cube') pushBox(px, py, pz, 0.068 * scale, 0.068 * scale, 0.068 * scale, T.cubeBag, '#0f172a', -9, '#94a3b8');
+    }
+  }
+
+  // --- Arena Scene ---
+  function renderArena(now) {
+    const showNet = document.getElementById('chkNet').checked;
+    const showFov = document.getElementById('chkFov').checked;
+    const showLabels = document.getElementById('chkLabels').checked;
+
+    // 3D Base Plinth Slab (gives real architectural scale model look)
+    pushBox(0, -0.45, 0, 20.6, 0.45, 20.6, T.plinthSide, 'rgba(0,0,0,0.3)', 160, T.floorBase);
+
+    // Subtle ground drop shadow underneath plinth
+    pushFloorRect(-10.8, -10.8, 10.8, 10.8, T.shadow, null, 0, 200, 0.45, -0.46);
+
+    // Region fills (PDF Page 11 palette)
+    pushFloorRect(-10, 5, 5, 10, T.pantry, T.border, 1, 130);
+    pushFloorRect(5, 5, 10, 10, T.launchpad, '#166534', 1.4, 130);
+    pushFloorRect(-10, -10, -4, -1, T.icmaker, '#0284c7', 1, 130);
+    pushFloorRect(-3.8, -10, 10, -5, T.serving, '#7c3aed', 1, 130);
+    pushFloorRect(3.9, -4.8, 10, 4.8, T.oven, '#ca8a04', 1, 130);
+
+    // 1m minor / 5m major grid
+    for (let i = -9; i <= 9; i++) {
+      const major = (i % 5 === 0);
+      pushLine([i, 0.008, -10], [i, 0.008, 10], major ? T.gridMajor : T.grid, major ? 1.0 : 0.6, null, 118);
+      pushLine([-10, 0.008, i], [10, 0.008, i], major ? T.gridMajor : T.grid, major ? 1.0 : 0.6, null, 118);
+    }
+
+    // Launchpad "H" helipad decal
+    pushCircleFloor(7.5, 7.5, 1.8, '#166534', 2.0, null, 100, 0.015);
+    pushLine([6.9, 0.018, 6.7], [6.9, 0.018, 8.3], '#166534', 3.0, null, 98);
+    pushLine([8.1, 0.018, 6.7], [8.1, 0.018, 8.3], '#166534', 3.0, null, 98);
+    pushLine([6.9, 0.018, 7.5], [8.1, 0.018, 7.5], '#166534', 3.0, null, 98);
+
+    // Red dashed Pantry boundary line
+    pushLine([-11.2, 0.032, 5], [11.2, 0.032, 5], T.redLine, 2.8, [8, 5], 38);
+
+    // Pickup zones (2×2m)
+    const drawPickupPad = (cx, cz, type) => {
+      pushFloorRect(cx - 1, cz - 1, cx + 1, cz + 1, T.pickupZone, T.pickupBorder, 1.6, 95);
+      if (type === 'pantry') {
+        pushCircleFloor(cx, cz, 0.75, 'rgba(255,255,255,0.65)', 1.2, [4, 3], 60);
+        for (let i = 0; i < 12; i++) {
+          const a = (i / 12) * Math.PI * 2 - Math.PI / 2 + Math.PI / 12;
+          const bx = cx + Math.cos(a) * 0.75, bz = cz + Math.sin(a) * 0.75;
+          pushBeanbag(bx, 0.01, bz, 0.14, 0.055, i % 2 === 0 ? T.greenBag : T.redBag, i % 2 === 0 ? T.greenTop : T.redTop, 22);
+        }
+      } else if (type === 'icmaker') {
+        pushCircleFloor(cx, cz, 0.75, 'rgba(255,255,255,0.65)', 1.2, [4, 3], 60);
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2;
+          pushSphere(cx + Math.cos(a) * 0.75, 0.075, cz + Math.sin(a) * 0.75, 0.075, T.foamBall, '#334155', 22, 0.01);
+        }
+      } else {
+        for (const ix of [-0.75, 0, 0.75]) {
+          for (const iz of [-0.75, 0.75]) {
+            pushBox(cx + ix, 0.01, cz + iz, 0.11, 0.11, 0.11, T.cubeBag, '#0f172a', 22, '#94a3b8');
+          }
+        }
+      }
+    };
+    drawPickupPad(PANTRY_PICKUP.x, PANTRY_PICKUP.z, 'pantry');
+    drawPickupPad(ICM_PICKUP.x, ICM_PICKUP.z, 'icmaker');
+    drawPickupPad(OVEN_PICKUP.x, OVEN_PICKUP.z, 'oven');
+
+    // Drop zones (1.4×1.4m)
+    pushFloorRect(ICM_DROP.x - 0.7, ICM_DROP.z - 0.7, ICM_DROP.x + 0.7, ICM_DROP.z + 0.7, T.dropYellow, '#713f12', 1.4, 95);
+    pushFloorRect(OVEN_DROP.x - 0.7, OVEN_DROP.z - 0.7, OVEN_DROP.x + 0.7, OVEN_DROP.z + 0.7, T.dropYellow, '#713f12', 1.4, 95);
+
+    // 6 Serving Counters (0.7×0.7m)
+    SERVING_BOXES.forEach((b) => {
+      pushFloorRect(b.x - 0.35, b.z - 0.35, b.x + 0.35, b.z + 0.35, T.dropOrange, '#78350f', 1.3, 95);
+    });
+
+    // Small Pilot Booth outside Pantry south edge (symbolic NO-LOS zone)
+    pushBox(-6.5, 0, 11.4, 2.2, 1.4, 1.1, '#334155', '#0f172a', 0, '#475569', 0.9);
+    if (showLabels) pushLabel(-6.5, 1.8, 11.4, 'Pilot Booth', 'No Line-of-Sight');
+
+    // Two identical backup drones parked on Launchpad
+    drawDrone(8.75, 0.06, 8.75, 0.85, [], 0, { shadowY: 0.01 });
+    drawDrone(6.25, 0.06, 8.75, 0.85, [], 0, { shadowY: 0.01 });
+
+    // Opaque Walls with corner pillars & subtle floor shadow strip
+    if (wallAlpha > 0.01) {
+      WALLS.forEach(w => {
+        pushFloorRect(w.x - w.w * 0.5 - 0.12, w.z - w.d * 0.5 - 0.12, w.x + w.w * 0.5 + 0.12, w.z + w.d * 0.5 + 0.12, T.shadow, null, 0, 92, 0.25 * wallAlpha);
+        pushBox(w.x, 0, w.z, w.w, w.h, w.d, T.wallSide, 'rgba(0,0,0,0.35)', 0, T.wallTop, wallAlpha);
+        // End cap pillars
+        const horiz = w.w > w.d;
+        const p1 = horiz ? [w.x - w.w * 0.5, w.z] : [w.x, w.z - w.d * 0.5];
+        const p2 = horiz ? [w.x + w.w * 0.5, w.z] : [w.x, w.z + w.d * 0.5];
+        pushBox(p1[0], 0, p1[1], 0.34, w.h + 0.08, 0.34, T.postColor, 'rgba(0,0,0,0.35)', -1, T.wallTop, wallAlpha);
+        pushBox(p2[0], 0, p2[1], 0.34, w.h + 0.08, 0.34, T.postColor, 'rgba(0,0,0,0.35)', -1, T.wallTop, wallAlpha);
+      });
+    }
+
+    // Safety Perimeter Net & Truss Poles
+    if (showNet) {
+      const nh = 4.2;
+      const corners = [[-10, 0, -10], [10, 0, -10], [10, 0, 10], [-10, 0, 10]];
+      const topC = [[-10, nh, -10], [10, nh, -10], [10, nh, 10], [-10, nh, 10]];
+      // Corner poles
+      corners.forEach(c => pushBox(c[0], 0, c[2], 0.22, nh, 0.22, T.netPole, 'rgba(0,0,0,0.3)', 1));
+      // Top frame & translucent mesh lines
+      for (let i = 0; i < 4; i++) {
+        pushLine(topC[i], topC[(i + 1) % 4], T.netLine, 1.8, null, 2);
+      }
+      for (let k = -5; k <= 5; k += 5) {
+        pushLine([k, nh, -10], [k, nh, 10], T.netLine, 0.9, [4, 5], 3);
+        pushLine([-10, nh, k], [10, nh, k], T.netLine, 0.9, [4, 5], 3);
+      }
+      // Subtle top net tint
+      pushPoly(topC, '#94a3b8', null, 0, 4, false, T.isLight ? 0.03 : 0.025);
+    }
+
+    // Simulation Drone & Path
+    const seq = simMode === 'multi' ? SIM_MULTI : SIM_SINGLE;
+    const state = sampleSim(seq, simTime);
+    for (let i = 0; i < seq.length - 1; i++) {
+      const a = seq[i], b = seq[i + 1];
+      if (Math.hypot(b.x - a.x, b.z - a.z) > 0.2) {
+        pushLine([a.x, Math.max(0.25, a.y), a.z], [b.x, Math.max(0.25, b.y), b.z],
+          simMode === 'multi' ? 'rgba(22,163,74,0.42)' : 'rgba(245,158,11,0.45)', 1.7, [5, 4], 12);
+      }
+    }
+
+    // Dropped payloads (with falling motion)
+    state.dropped.forEach(d => {
+      if (d.type === 'green') pushBeanbag(d.x, d.y, d.z, 0.19, 0.075, T.greenBag, T.greenTop, 16);
+      else if (d.type === 'red') pushBeanbag(d.x, d.y, d.z, 0.19, 0.075, T.redBag, T.redTop, 16);
+      else if (d.type === 'ball') pushSphere(d.x, d.y + 0.10, d.z, 0.105, T.foamBall, '#334155', 16, 0.01);
+      else if (d.type === 'cube') pushBox(d.x, d.y, d.z, 0.16, 0.16, 0.16, T.cubeBag, '#0f172a', 16, '#94a3b8');
+    });
+
+    // Active Drone
+    drawDrone(state.x, state.y, state.z, 1.38, state.carry, now * 0.028, {
+      droneYaw: state.yaw,
+      showFov: showFov,
+      camTilt: 42,
+      shadowY: 0.01
+    });
+
+    // Update HUD & scrubber
+    document.getElementById('simTrip').textContent = `${state.trip}/6`;
+    document.getElementById('simCarry').textContent = `${state.carry.length} item`;
+    document.getElementById('simScore').textContent = `${state.score} pts`;
+    document.getElementById('simClock').textContent = `${state.ct.toFixed(1)}s`;
+    document.getElementById('simDur').textContent = `${state.dur.toFixed(1)}s`;
+    document.getElementById('simScrub').value = Math.round((state.ct / state.dur) * 1000);
+
+    const stEl = document.getElementById('hudStatus');
+    stEl.classList.remove('hidden');
+    stEl.textContent = state.action;
+
+    // Labels
+    if (showLabels) {
+      pushLabel(-2.5, 0.65, 9.2, 'PANTRY', '12 beanbag · Zona tim');
+      pushLabel(7.5, 0.65, 6.2, 'LAUNCHPAD', '5m × 5m');
+      pushLabel(-7.0, 0.65, -8.85, 'ICE CREAM MAKER', '6 foam ball');
+      pushLabel(-7.0, 0.55, -2.05, 'DROP Sugar (Hijau)', '1.4×1.4m · +1 pt');
+      pushLabel(0.0, 0.72, -9.35, 'SERVING COUNTER (×6)', '6× (0.7×0.7m) · +2 pt');
+      pushLabel(7.5, 0.65, -2.4, 'OVEN · DROP Flour', '1.4×1.4m · +1 pt');
+      pushLabel(7.5, 0.65, 3.85, 'OVEN PICKUP', '6 cube (3×2)');
+      pushLabel(-8.3, 0.55, 4.9, 'Celah ≥3m', 'Ilustratif', T.warning);
+      pushLabel(-1.5, 0.40, 5.0, 'BATAS PANTRY', 'Dilarang lewat', '#ef4444');
+      pushDimLine([-10, 0.04, 10.9], [10, 0.04, 10.9], '20 m', 0.14);
+      pushDimLine([10.9, 0.04, -10], [10.9, 0.04, 10], '20 m', 0.14);
+    }
+
+    drawMinimap(state);
+  }
+
+  // --- Interactive 2D Minimap ---
+  function drawMinimap(state) {
+    const s = miniCanvas.width;
+    const toPx = (v) => ((v + 10) / 20) * s;
+    const toSize = (v) => (v / 20) * s;
+    mctx.clearRect(0, 0, s, s);
+    mctx.fillStyle = T.floorBase;
+    mctx.fillRect(0, 0, s, s);
+
+    // Regions
+    mctx.fillStyle = T.pantry; mctx.fillRect(toPx(-10), toPx(5), toSize(15), toSize(5));
+    mctx.fillStyle = T.launchpad; mctx.fillRect(toPx(5), toPx(5), toSize(5), toSize(5));
+    mctx.fillStyle = T.icmaker; mctx.fillRect(toPx(-10), toPx(-10), toSize(6), toSize(9));
+    mctx.fillStyle = T.serving; mctx.fillRect(toPx(-3.8), toPx(-10), toSize(13.8), toSize(5));
+    mctx.fillStyle = T.oven; mctx.fillRect(toPx(3.9), toPx(-4.8), toSize(6.1), toSize(9.6));
+
+    // Zones
+    mctx.fillStyle = T.pickupZone;
+    [[PANTRY_PICKUP.x, PANTRY_PICKUP.z], [ICM_PICKUP.x, ICM_PICKUP.z], [OVEN_PICKUP.x, OVEN_PICKUP.z]].forEach(([x, z]) => {
+      mctx.fillRect(toPx(x - 1), toPx(z - 1), toSize(2), toSize(2));
+    });
+    mctx.fillStyle = T.dropYellow;
+    [[ICM_DROP.x, ICM_DROP.z], [OVEN_DROP.x, OVEN_DROP.z]].forEach(([x, z]) => {
+      mctx.fillRect(toPx(x - 0.7), toPx(z - 0.7), toSize(1.4), toSize(1.4));
+    });
+    mctx.fillStyle = T.dropOrange;
+    SERVING_BOXES.forEach(b => mctx.fillRect(toPx(b.x - 0.35), toPx(b.z - 0.35), toSize(0.7), toSize(0.7)));
+
+    // Walls
+    mctx.fillStyle = T.wallSide;
+    WALLS.forEach(w => mctx.fillRect(toPx(w.x - w.w * 0.5), toPx(w.z - w.d * 0.5), Math.max(2, toSize(w.w)), Math.max(2, toSize(w.d))));
+
+    // Red boundary
+    mctx.save();
+    mctx.strokeStyle = T.redLine; mctx.lineWidth = 1.5; mctx.setLineDash([4, 3]);
+    mctx.beginPath(); mctx.moveTo(0, toPx(5)); mctx.lineTo(s, toPx(5)); mctx.stroke();
+    mctx.restore();
+
+    // Drone marker
+    mctx.fillStyle = '#38bdf8';
+    mctx.strokeStyle = '#0f172a';
+    mctx.lineWidth = 1.2;
+    mctx.beginPath(); mctx.arc(toPx(state.x), toPx(state.z), 4, 0, Math.PI * 2); mctx.fill(); mctx.stroke();
+  }
+
+  miniCanvas.addEventListener('click', (e) => {
+    const rect = miniCanvas.getBoundingClientRect();
+    const wx = ((e.clientX - rect.left) / rect.width) * 20 - 10;
+    const wz = ((e.clientY - rect.top) / rect.height) * 20 - 10;
+    if (wz > 5 && wx > 5) focusArenaZone('launchpad');
+    else if (wz > 5) focusArenaZone('pantry');
+    else if (wx < -3.5 && wz < -1) focusArenaZone('icmaker');
+    else if (wz < -5) focusArenaZone('serving');
+    else if (wx > 3.5) focusArenaZone('oven');
+    else focusArenaZone('all');
+  });
+
+  // --- New Tab: Close-up Drone + 3-Slot Carrier Mechanism ---
+  function renderMechanism(now) {
+    document.getElementById('hudStatus').classList.add('hidden');
+    // Floor drop zone below drone
+    pushFloorRect(-0.7, -0.7, 0.7, 0.7, T.dropYellow, '#713f12', 1.6, 130);
+    pushBox(0, -0.04, 0, 1.48, 0.04, 1.48, T.plinthSide, 'rgba(0,0,0,0.25)', 145, T.dropYellow);
+
+    // 10cm grid on drop pad
+    for (let i = -0.6; i <= 0.61; i += 0.2) {
+      pushLine([i, 0.008, -0.7], [i, 0.008, 0.7], 'rgba(113,63,18,0.22)', 0.8, null, 115);
+      pushLine([-0.7, 0.008, i], [0.7, 0.008, i], 'rgba(113,63,18,0.22)', 0.8, null, 115);
+    }
+
+    const hoverY = 0.56 + Math.sin(now * 0.003) * 0.015;
+    drawDrone(0, hoverY, 0, 1.0,
+      mechSlots.map(s => s.type),
+      now * 0.032,
+      {
+        showMaxRing: true,
+        showFov: true,
+        camTilt: camTiltDeg,
+        showCarrierRail: true,
+        slotOffset: mechSlots.map(s => s.dy),
+        shadowY: 0.004
+      }
+    );
+
+    // Labels
+    pushLabel(-0.48, 0.78, 0, 'Frame < 1 m', 'Termasuk diameter prop', T.warning);
+    pushLabel(0.32, 0.66, -0.18, '1× Digital VTX', `Tilt ${camTiltDeg}°`);
+    pushLabel(-0.22, 0.14, 0.35, '3 Slot Terpisah', 'Drop 1 per 1 di udara');
+    pushDimLine([-0.7, 0.02, 0.82], [0.7, 0.02, 0.82], 'Drop Zone 1.4 m', 0.07);
+  }
+
+  // --- Pickup Zone Views (Zoomed 2×2m) ---
+  function renderPickupZone(kind) {
+    document.getElementById('hudStatus').classList.add('hidden');
+    pushBox(0, -0.06, 0, 2.7, 0.06, 2.7, T.plinthSide, 'rgba(0,0,0,0.25)', 155,
+      kind === 'pantry' ? T.pantry : kind === 'icmaker' ? T.icmaker : T.oven);
+    pushFloorRect(-1.0, -1.0, 1.0, 1.0, T.card, T.fg, 2.0, 120);
+
+    for (let i = -0.75; i <= 0.75; i += 0.25) {
+      pushLine([i, 0.006, -1], [i, 0.006, 1], T.grid, 0.7, null, 108);
+      pushLine([-1, 0.006, i], [1, 0.006, i], T.grid, 0.7, null, 108);
+    }
+
+    if (kind === 'pantry') {
+      pushCircleFloor(0, 0, 0.75, T.muted, 1.5, [6, 4], 45);
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2 - Math.PI / 2 + Math.PI / 12;
+        const x = Math.cos(a) * 0.75, z = Math.sin(a) * 0.75;
+        const isGreen = i % 2 === 0;
+        pushCross(x, z, 0.08, isGreen ? T.greenBag : T.redBag, 32);
+        pushBeanbag(x, 0.006, z, 0.12, 0.028, isGreen ? T.greenBag : T.redBag, isGreen ? T.greenTop : T.redTop, 16);
+      }
+      pushDimLine([-1, 0.02, 1.15], [1, 0.02, 1.15], '2.0 m', 0.08);
+      pushDimLine([1.15, 0.02, -1], [1.15, 0.02, 1], '2.0 m', 0.08);
+      pushDimLine([0, 0.02, -0.75], [0, 0.02, 0.75], 'Ø 1.5 m', 0.06);
+      pushDimLine([0.22, 0.02, -1.0], [0.22, 0.02, -0.75], '0.25 m', 0.08);
+      pushLabel(0, 0.24, 0, '12 Beanbags', '6 Hijau · 6 Merah (selang-seling)');
+    } else if (kind === 'icmaker') {
+      pushCircleFloor(0, 0, 0.75, T.muted, 1.5, [6, 4], 45);
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const x = Math.cos(a) * 0.75, z = Math.sin(a) * 0.75;
+        pushCross(x, z, 0.08, T.fg, 32);
+        pushSphere(x, 0.045, z, 0.045, T.foamBall, '#334155', 16, 0.004);
+      }
+      pushDimLine([-1, 0.02, 1.15], [1, 0.02, 1.15], '2.0 m', 0.08);
+      pushDimLine([1.15, 0.02, -1], [1.15, 0.02, 1], '2.0 m', 0.08);
+      pushDimLine([0, 0.02, -0.75], [0, 0.02, 0.75], 'Ø 1.5 m', 0.06);
+      pushDimLine([0.22, 0.02, -1.0], [0.22, 0.02, -0.75], '0.25 m', 0.08);
+      pushLabel(0, 0.24, 0, '6 Foam Balls', 'Ø 9 cm · 42 g/unit');
+    } else {
+      pushLine([-0.75, 0.01, -0.75], [0.75, 0.01, -0.75], T.muted, 1.3, [5, 4], 45);
+      pushLine([-0.75, 0.01, 0.75], [0.75, 0.01, 0.75], T.muted, 1.3, [5, 4], 45);
+      pushLine([-0.75, 0.01, -0.75], [-0.75, 0.01, 0.75], T.muted, 1.3, [5, 4], 45);
+      pushLine([0.75, 0.01, -0.75], [0.75, 0.01, 0.75], T.muted, 1.3, [5, 4], 45);
+      for (const ix of [-0.75, 0, 0.75]) {
+        for (const iz of [-0.75, 0.75]) {
+          pushCross(ix, iz, 0.07, T.fg, 32);
+          pushBox(ix, 0.006, iz, 0.06, 0.06, 0.06, T.cubeBag, '#0f172a', 16, '#94a3b8');
+        }
+      }
+      pushDimLine([-1.0, 0.02, -0.92], [-0.75, 0.02, -0.92], '0.25m', 0.07);
+      pushDimLine([-0.75, 0.02, -0.92], [0, 0.02, -0.92], '0.75m', 0.07);
+      pushDimLine([0, 0.02, -0.92], [0.75, 0.02, -0.92], '0.75m', 0.07);
+      pushDimLine([0.75, 0.02, -0.92], [1.0, 0.02, -0.92], '0.25m', 0.07);
+      pushDimLine([-1, 0.02, 1.15], [1, 0.02, 1.15], '2.0 m', 0.08);
+      pushDimLine([1.15, 0.02, -0.75], [1.15, 0.02, 0.75], '1.5 m', 0.06);
+      pushLabel(0, 0.24, 0, '6 Cube Beanbags (3×2)', '6×6×6 cm · 30 g/unit');
+    }
+  }
+
+  // --- Payload 1:1 Scale ---
+  function renderPayloadsScale() {
+    document.getElementById('hudStatus').classList.add('hidden');
+    pushBox(0, -0.03, 0, 1.32, 0.03, 0.92, T.plinthSide, 'rgba(0,0,0,0.25)', 155, T.card);
+    for (let x = -0.6; x <= 0.601; x += 0.1) pushLine([x, 0.004, -0.45], [x, 0.004, 0.45], T.grid, 0.7, null, 120);
+    for (let z = -0.4; z <= 0.401; z += 0.1) pushLine([-0.65, 0.004, z], [0.65, 0.004, z], T.grid, 0.7, null, 120);
+
+    pushBeanbag(-0.42, 0.005, 0.12, 0.12, 0.025, T.greenBag, T.greenTop, 10);
+    pushLabel(-0.42, 0.14, 0.12, 'Green Beanbag', '12×12 cm · 85 g');
+
+    pushBeanbag(-0.20, 0.005, 0.12, 0.12, 0.025, T.redBag, T.redTop, 10);
+    pushLabel(-0.20, 0.14, 0.12, 'Red Beanbag', '12×12 cm · 85 g');
+
+    pushSphere(0.03, 0.045, 0.12, 0.045, T.foamBall, '#334155', 10, 0.004);
+    pushLabel(0.03, 0.16, 0.12, 'Foam Ball', 'Ø 9 cm · 42 g');
+
+    pushBox(0.24, 0.005, 0.12, 0.06, 0.06, 0.06, T.cubeBag, '#0f172a', 10, '#94a3b8');
+    pushLabel(0.24, 0.15, 0.12, 'Cube Beanbag', '6×6×6 cm · 30 g');
+
+    // Max carrier cube (20×20×20 cm)
+    const cx = 0.46, cz = 0.08, s = 0.20, hw = 0.10;
+    const pts = [
+      [cx - hw, 0.005, cz - hw], [cx + hw, 0.005, cz - hw], [cx + hw, 0.005, cz + hw], [cx - hw, 0.005, cz + hw],
+      [cx - hw, s + 0.005, cz - hw], [cx + hw, s + 0.005, cz - hw], [cx + hw, s + 0.005, cz + hw], [cx - hw, s + 0.005, cz + hw]
+    ];
+    for (let i = 0; i < 4; i++) {
+      pushLine(pts[i], pts[(i + 1) % 4], T.warning, 1.5, [4, 3], 5);
+      pushLine(pts[i + 4], pts[((i + 1) % 4) + 4], T.warning, 1.5, [4, 3], 5);
+      pushLine(pts[i], pts[i + 4], T.warning, 1.5, [4, 3], 5);
+    }
+    pushBeanbag(cx, 0.008, cz, 0.12, 0.025, T.greenBag, T.greenTop, 12);
+    pushLabel(cx, 0.28, cz, 'Batas Carrier', '≤20 cm · ≤250 g (1 item)');
+
+    pushCircleFloor(0, -0.22, 0.50, 'rgba(56,189,248,0.50)', 1.3, [5, 5], 50);
+    pushLabel(0, 0.06, -0.25, 'Batas Ukuran Drone', '< 1 m segala arah (incl. prop)');
+    pushLabel(0, 0.05, 0.36, 'Grid = 10 cm', 'Bawah payload sebelum pickup ≤ 1 cm');
+  }
+
+  // --- UI Updater ---
+  function updateUIForView() {
+    document.querySelectorAll('.view-tab').forEach(btn => {
+      const active = btn.dataset.view === currentView;
+      btn.className = 'view-tab shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ' +
+        (active
+          ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
+          : 'bg-[var(--card)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--secondary)]');
+    });
+
+    const isArena = currentView === 'arena';
+    const isMech = currentView === 'mechanism';
+    document.getElementById('arenaToggles').style.display = isArena ? 'flex' : 'none';
+    document.getElementById('simBar').style.display = isArena ? 'block' : 'none';
+    document.getElementById('minimapWrap').style.display = isArena ? '' : 'none';
+    document.getElementById('focusCard').style.display = isArena ? 'block' : 'none';
+    document.getElementById('mechBar').style.display = isMech ? 'flex' : 'none';
+
+    const titleEl = document.getElementById('hudTitle');
+    const legendEl = document.getElementById('hudLegend');
+    const specEl = document.getElementById('specCard');
+    const chip = (color, label) =>
+      `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[var(--card)]/90 border border-[var(--border)] text-[11px] font-medium backdrop-blur-sm"><span class="w-2.5 h-2.5 rounded-sm inline-block" style="background:${color}"></span>${label}</span>`;
+
+    if (currentView === 'arena') {
+      titleEl.textContent = 'Arena 20m × 20m · Top View PDF hal. 11';
+      legendEl.innerHTML = [
+        chip(T.pantry, 'Pantry'), chip(T.launchpad, 'Launchpad 5×5m'),
+        chip(T.icmaker, 'IC Maker'), chip(T.oven, 'Oven'),
+        chip(T.serving, 'Serving'), chip(T.pickupZone, 'Pickup 2×2m'),
+        chip(T.dropYellow, 'Drop 1.4×1.4m'), chip(T.dropOrange, 'Counter 0.7×0.7m'),
+      ].join('');
+      specEl.innerHTML = `
+        <h2 class="text-sm font-semibold">Boleh ambil banyak, drop wajib 1-per-1</h2>
+        <div class="space-y-1.5 text-[var(--muted-foreground)] leading-relaxed">
+          <p>• <strong class="text-[var(--success)]">Multi-pickup (Pasal 3.3.4 #8):</strong> 1 drone boleh bawa beberapa payload sekaligus. Wajib biar 12 beanbag di Pantry cukup dalam 6 trip!</p>
+          <p>• <strong class="text-[var(--warning)]">Single-drop (Pasal 3.3.5 #1–3):</strong> payload tidak boleh saling terhubung &amp; wajib dijatuhkan <strong>satu per satu di udara</strong>.</p>
+          <p>• Bandingkan di timeline bawah: <strong>Multi (3×)</strong> raih 18 base pts cuma dalam <strong>2 trip</strong>, sementara <strong>1-by-1</strong> mentok habis 6 trip.</p>
+        </div>
+      `;
+    } else if (currentView === 'mechanism') {
+      titleEl.textContent = 'Close-Up 3D · Drone, 3 Slot Carrier &amp; Kamera Tilt';
+      legendEl.innerHTML = chip(T.greenBag, 'Slot 1: Beanbag') + chip(T.foamBall, 'Slot 2: Foam Ball') + chip(T.cubeBag, 'Slot 3: Cube') + chip(T.warning, 'Batas <1m');
+      specEl.innerHTML = `
+        <h2 class="text-sm font-semibold">Uji Drop 1-per-1 &amp; Kamera VTX</h2>
+        <div class="space-y-1.5 text-[var(--muted-foreground)] leading-relaxed">
+          <p>• Klik <strong>Drop Slot 1 / 2 / 3</strong> di bawah viewport buat simulasi lepas satu per satu saat drone melayang di udara.</p>
+          <p>• Pakai <strong>Payload Carrier</strong> seragam bikin 3 bentuk payload punya titik tangkap sama (magnet / loop kait servo).</p>
+          <p>• Geser <strong>Tilt Cam</strong> buat lihat kenapa 1 VTX digital (misal O4 Pro) + servo tilt cukup buat navigasi depan &amp; alignment bawah.</p>
+        </div>
+      `;
+    } else if (currentView === 'pantry') {
+      titleEl.textContent = 'Pantry Pickup Zone · 2 m × 2 m (Hal. 16)';
+      legendEl.innerHTML = chip(T.greenBag, 'Green / Sugar (85g, 12×12cm)') + chip(T.redBag, 'Red / Flour (85g, 12×12cm)');
+      specEl.innerHTML = `
+        <h2 class="text-sm font-semibold">Tata Letak Pantry (2×2 m)</h2>
+        <ul class="space-y-1.5 text-[var(--muted-foreground)] list-disc pl-4">
+          <li>12 beanbag di keliling lingkaran <strong class="text-[var(--foreground)]">Ø 1.5 m</strong>, selang-seling hijau &amp; merah (tiap 30°).</li>
+          <li>Margin tepi kotak ke lingkaran: <strong class="text-[var(--foreground)]">0.25 m</strong>.</li>
+          <li>Tinggi bawah payload sebelum pickup: <strong class="text-[var(--foreground)]">≤ 1 cm</strong> dari lantai.</li>
+          <li>Alat bantu GSE (ring/marker) boleh ditaruh di dalam zona 2×2 m ini.</li>
+        </ul>
+      `;
+    } else if (currentView === 'icmaker') {
+      titleEl.textContent = 'Ice Cream Maker Pickup · 2 m × 2 m (Hal. 17)';
+      legendEl.innerHTML = chip(T.foamBall, 'Foam Ball = Ice Cream (Ø 9 cm, 42 g)');
+      specEl.innerHTML = `
+        <h2 class="text-sm font-semibold">Tata Letak IC Maker (2×2 m)</h2>
+        <ul class="space-y-1.5 text-[var(--muted-foreground)] list-disc pl-4">
+          <li>6 foam ball (Ø 9 cm, 42 g) pada lingkaran <strong class="text-[var(--foreground)]">Ø 1.5 m</strong> (tiap 60°).</li>
+          <li>Rawan menggelinding kena downwash → pasang ring stopper tipis GSE di tanda silang X.</li>
+          <li><strong class="text-[var(--foreground)]">Izin ambil:</strong> 1 green beanbag sukses di Drop Zone IC Maker = izin 1 foam ball.</li>
+        </ul>
+      `;
+    } else if (currentView === 'oven') {
+      titleEl.textContent = 'Oven Pickup Zone · 2 m × 2 m (Hal. 17)';
+      legendEl.innerHTML = chip(T.cubeBag, 'Cube Beanbag = Brownie (6×6×6 cm, 30 g)');
+      specEl.innerHTML = `
+        <h2 class="text-sm font-semibold">Tata Letak Oven (2×2 m)</h2>
+        <ul class="space-y-1.5 text-[var(--muted-foreground)] list-disc pl-4">
+          <li>6 cube beanbag dalam grid <strong class="text-[var(--foreground)]">3 × 2</strong>.</li>
+          <li>Jarak sumbu X: <strong class="text-[var(--foreground)]">0.25 | 0.75 | 0.75 | 0.25 m</strong>.</li>
+          <li>Jarak sumbu Z: <strong class="text-[var(--foreground)]">0.25 | 1.50 | 0.25 m</strong>.</li>
+          <li><strong class="text-[var(--foreground)]">Izin ambil:</strong> 1 red beanbag sukses di Drop Zone Oven = izin 1 cube.</li>
+        </ul>
+      `;
+    } else {
+      titleEl.textContent = 'Perbandingan Skala 1:1 Payload &amp; Carrier';
+      legendEl.innerHTML = chip(T.greenBag, 'Beanbag 12cm (85g)') + chip(T.foamBall, 'Ball Ø9cm (42g)') + chip(T.cubeBag, 'Cube 6cm (30g)');
+      specEl.innerHTML = `
+        <h2 class="text-sm font-semibold">Spesifikasi Resmi Payload (Hal. 14–15)</h2>
+        <ul class="space-y-1.5 text-[var(--muted-foreground)] list-disc pl-4">
+          <li><strong class="text-[var(--foreground)]">Regular Beanbag (×12):</strong> 12×12 cm, 85 g.</li>
+          <li><strong class="text-[var(--foreground)]">Foam Ball (×6):</strong> Ø 9 cm, 42 g.</li>
+          <li><strong class="text-[var(--foreground)]">Cube Beanbag (×6):</strong> 6×6×6 cm, 30 g.</li>
+          <li><strong class="text-[var(--foreground)]">Payload Carrier (opsional):</strong> 1 carrier = 1 payload, maks <strong class="text-[var(--foreground)]">20 cm</strong> &amp; <strong class="text-[var(--foreground)]">250 g</strong> (belum termasuk payload).</li>
+        </ul>
+      `;
+    }
+
+    document.querySelectorAll('.sim-mode-btn').forEach(btn => {
+      const active = btn.dataset.sim === simMode;
+      btn.className = 'sim-mode-btn px-2.5 py-1 rounded-md font-medium border transition-colors ' +
+        (active
+          ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
+          : 'bg-[var(--background)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--secondary)]');
+    });
+  }
+
+  // --- MTOW Calculator ---
+  function updateMTOW() {
+    const wd = Math.max(0, Number(document.getElementById('wDrone').value) || 0);
+    const cb = Number(document.getElementById('cBeanbag').value) || 0;
+    const cl = Number(document.getElementById('cBall').value) || 0;
+    const cc = Number(document.getElementById('cCube').value) || 0;
+    const wc = Number(document.getElementById('wCarrier').value) || 0;
+
+    document.getElementById('cBeanbagVal').textContent = cb;
+    document.getElementById('cBallVal').textContent = cl;
+    document.getElementById('cCubeVal').textContent = cc;
+    document.getElementById('wCarrierVal').textContent = wc + 'g';
+
+    const total = wd + cb * 85 + cl * 42 + cc * 30 + (cb + cl + cc) * wc;
+    const pct = Math.min(100, (total / 2500) * 100);
+    const badge = document.getElementById('mtowBadge');
+    const bar = document.getElementById('mtowBar');
+    document.getElementById('mtowTotal').textContent = `${total} g / 2500 g`;
+    if (total <= 2500) {
+      badge.textContent = `AMAN (−${2500 - total}g)`;
+      badge.style.background = 'rgba(22,163,74,0.16)'; badge.style.color = '#16a34a';
+      bar.style.background = pct > 85 ? '#f59e0b' : '#16a34a';
+    } else {
+      badge.textContent = `LEBIH +${total - 2500}g`;
+      badge.style.background = 'rgba(220,38,38,0.16)'; badge.style.color = '#dc2626';
+      bar.style.background = '#dc2626';
+    }
+    bar.style.width = `${pct}%`;
+  }
+
+  // --- Controls ---
+  let dragging = false, lastX = 0, lastY = 0;
+  const activePointers = new Map();
+  let lastPinchDist = null;
+
+  function zoomBounds() {
+    if (currentView === 'payloads' || currentView === 'mechanism') return [0.65, 3.6];
+    if (currentView === 'arena') return [7.5, 52];
+    return [1.4, 7];
+  }
+
+  canvas.addEventListener('pointerdown', e => {
+    canvas.setPointerCapture(e.pointerId);
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (activePointers.size === 1) { dragging = true; lastX = e.clientX; lastY = e.clientY; }
+    else {
+      dragging = false;
+      const pts = [...activePointers.values()];
+      lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    }
+  });
+  canvas.addEventListener('pointermove', e => {
+    if (!activePointers.has(e.pointerId)) return;
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (activePointers.size === 2) {
+      const pts = [...activePointers.values()];
+      const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      if (lastPinchDist) {
+        const [mn, mx] = zoomBounds();
+        targetCam.dist = cam.dist = Math.max(mn, Math.min(mx, cam.dist * (lastPinchDist / d)));
+      }
+      lastPinchDist = d; return;
+    }
+    if (!dragging) return;
+    const dx = e.clientX - lastX, dy = e.clientY - lastY;
+    lastX = e.clientX; lastY = e.clientY;
+    targetCam.yaw = cam.yaw -= dx * 0.008;
+    targetCam.pitch = cam.pitch = Math.max(0.12, Math.min(1.55, cam.pitch + dy * 0.007));
+  });
+  const endPtr = e => {
+    activePointers.delete(e.pointerId);
+    if (activePointers.size < 2) lastPinchDist = null;
+    if (activePointers.size === 0) dragging = false;
+  };
+  canvas.addEventListener('pointerup', endPtr);
+  canvas.addEventListener('pointercancel', endPtr);
+
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    const [mn, mx] = zoomBounds();
+    targetCam.dist = Math.max(mn, Math.min(mx, targetCam.dist * (e.deltaY > 0 ? 1.10 : 0.91)));
+  }, { passive: false });
+
+  document.querySelectorAll('.view-tab').forEach(btn => {
+    btn.addEventListener('click', () => {
+      currentView = btn.dataset.view;
+      setCameraPreset('iso', true);
+      updateUIForView();
+      resize();
+    });
+  });
+
+  document.querySelectorAll('.cam-btn').forEach(btn => btn.addEventListener('click', () => setCameraPreset(btn.dataset.cam)));
+  document.querySelectorAll('.focus-btn').forEach(btn => btn.addEventListener('click', () => focusArenaZone(btn.dataset.focus)));
+
+  document.getElementById('btnZoomIn').addEventListener('click', () => {
+    const [mn] = zoomBounds();
+    targetCam.dist = Math.max(mn, targetCam.dist * 0.82);
+  });
+  document.getElementById('btnZoomOut').addEventListener('click', () => {
+    const [, mx] = zoomBounds();
+    targetCam.dist = Math.min(mx, targetCam.dist * 1.22);
+  });
+  document.getElementById('btnExpand').addEventListener('click', (e) => {
+    const root = document.getElementById('appRoot');
+    root.classList.toggle('is-expanded');
+    e.target.textContent = root.classList.contains('is-expanded') ? 'Perkecil' : 'Perbesar';
+    setTimeout(resize, 20);
+  });
+
+  document.getElementById('rngWallAlpha').addEventListener('input', e => { wallAlpha = Number(e.target.value) / 100; });
+  document.getElementById('rngCamTilt').addEventListener('input', e => {
+    camTiltDeg = Number(e.target.value);
+    document.getElementById('camTiltVal').textContent = camTiltDeg + '°';
+  });
+
+  document.querySelectorAll('.drop-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.drop);
+      mechSlots[idx].dropped = true;
+    });
+  });
+  document.getElementById('btnMechReset').addEventListener('click', () => {
+    mechSlots.forEach(s => { s.dropped = false; s.dy = 0; s.vy = 0; });
+  });
+
+  document.querySelectorAll('.sim-mode-btn').forEach(btn => {
+    btn.addEventListener('click', () => { simMode = btn.dataset.sim; simTime = 0; updateUIForView(); });
+  });
+  document.getElementById('btnPlayPause').addEventListener('click', e => {
+    simPlaying = !simPlaying;
+    e.target.textContent = simPlaying ? 'Pause' : 'Play';
+  });
+  document.getElementById('btnRestart').addEventListener('click', () => {
+    simTime = 0; simPlaying = true;
+    document.getElementById('btnPlayPause').textContent = 'Pause';
+  });
+  document.getElementById('selSpeed').addEventListener('change', e => { simSpeed = Number(e.target.value); });
+  document.getElementById('simScrub').addEventListener('input', e => {
+    const seq = simMode === 'multi' ? SIM_MULTI : SIM_SINGLE;
+    const dur = seq[seq.length - 1].t;
+    simTime = (Number(e.target.value) / 1000) * dur;
+  });
+
+  ['wDrone', 'cBeanbag', 'cBall', 'cCube', 'wCarrier'].forEach(id => {
+    document.getElementById(id).addEventListener('input', updateMTOW);
+  });
+
+  window.addEventListener('themechange', () => { T = getTheme(); updateUIForView(); });
+  window.addEventListener('resize', resize);
+
+  // --- Main Render Loop ---
+  let lastFrame = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.05, (now - lastFrame) / 1000);
+    lastFrame = now;
+
+    // Smooth camera lerp
+    const k = Math.min(1, dt * 8.5);
+    cam.yaw += (targetCam.yaw - cam.yaw) * k;
+    cam.pitch += (targetCam.pitch - cam.pitch) * k;
+    cam.dist += (targetCam.dist - cam.dist) * k;
+    cam.tx += (targetCam.tx - cam.tx) * k;
+    cam.ty += (targetCam.ty - cam.ty) * k;
+    cam.tz += (targetCam.tz - cam.tz) * k;
+
+    if (simPlaying && currentView === 'arena') simTime += dt * simSpeed;
+
+    // Mechanism slot drop physics
+    mechSlots.forEach(s => {
+      if (s.dropped) {
+        const maxDy = s.type === 'ball' ? 0.355 : 0.355;
+        if (s.dy < maxDy) {
+          s.vy += 3.2 * dt;
+          s.dy = Math.min(maxDy, s.dy + s.vy * dt);
+          if (s.dy >= maxDy) s.vy = 0;
+        }
+      }
+    });
+
+    // Studio backdrop gradient
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, T.bgTop);
+    g.addColorStop(1, T.bgBot);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+
+    updateCamBasis();
+    if (currentView === 'arena') renderArena(now);
+    else if (currentView === 'mechanism') renderMechanism(now);
+    else if (currentView === 'payloads') renderPayloadsScale();
+    else renderPickupZone(currentView);
+    flushCmds();
+
+    requestAnimationFrame(frame);
+  }
+
+  resize();
+  setCameraPreset('iso', true);
+  updateUIForView();
+  updateMTOW();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

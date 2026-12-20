@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+</head>
+<body class="bg-transparent text-[var(--foreground)] antialiased p-0 m-0">
+  <div class="py-1.5 space-y-2.5 min-w-0">
+
+    <!-- Compact single-row tab control -->
+    <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--card-border)]">
+      <div class="flex items-center gap-1 overflow-x-auto whitespace-nowrap">
+        <button data-tab="gse" class="tab-btn px-2.5 py-1 rounded-md text-xs font-medium border transition-colors">1. GSE &amp; Carrier</button>
+        <button data-tab="magnet" class="tab-btn px-2.5 py-1 rounded-md text-xs font-medium border transition-colors">2. Magnet + Carrier</button>
+        <button data-tab="hook" class="tab-btn px-2.5 py-1 rounded-md text-xs font-medium border transition-colors">3. Kait Servo</button>
+        <button data-tab="claw" class="tab-btn px-2.5 py-1 rounded-md text-xs font-medium border transition-colors">4. Capit Langsung</button>
+      </div>
+      <span id="captionTag" class="text-xs text-[var(--muted-foreground)] hidden sm:inline">Tampak Samping (Potongan)</span>
+    </div>
+
+    <!-- Crisp Vector Diagram Area -->
+    <div class="w-full overflow-x-auto">
+      <svg id="diagram" viewBox="0 0 720 300" class="w-full h-auto block" style="min-width: 560px;"></svg>
+    </div>
+
+    <!-- One-line takeaway -->
+    <p id="noteLine" class="text-xs text-[var(--muted-foreground)] pt-1.5 border-t border-[var(--card-border)] leading-snug"></p>
+  </div>
+
+<script>
+(function () {
+  const svg = document.getElementById('diagram');
+  const noteLine = document.getElementById('noteLine');
+  const captionTag = document.getElementById('captionTag');
+
+  function renderDefs() {
+    return `
+      <defs>
+        <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted-foreground)"/>
+        </marker>
+        <marker id="arrG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--success)"/>
+        </marker>
+        <marker id="arrW" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--warning)"/>
+        </marker>
+        <marker id="arrE" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--error)"/>
+        </marker>
+      </defs>
+    `;
+  }
+
+  function droneShape(cx, y, w = 130) {
+    const hw = w / 2;
+    return `
+      <!-- Propellers -->
+      <line x1="${cx - hw - 18}" y1="${y - 12}" x2="${cx - hw + 18}" y2="${y - 12}" stroke="var(--link)" stroke-width="3" stroke-linecap="round"/>
+      <line x1="${cx + hw - 18}" y1="${y - 12}" x2="${cx + hw + 18}" y2="${y - 12}" stroke="var(--link)" stroke-width="3" stroke-linecap="round"/>
+      <!-- Motors -->
+      <rect x="${cx - hw - 5}" y="${y - 9}" width="10" height="9" rx="2" fill="var(--foreground)"/>
+      <rect x="${cx + hw - 5}" y="${y - 9}" width="10" height="9" rx="2" fill="var(--foreground)"/>
+      <!-- Arms -->
+      <line x1="${cx - hw}" y1="${y + 2}" x2="${cx + hw}" y2="${y + 2}" stroke="var(--foreground)" stroke-width="5" stroke-linecap="round"/>
+      <!-- Body -->
+      <rect x="${cx - 26}" y="${y - 9}" width="52" height="18" rx="4" fill="var(--secondary)" stroke="var(--foreground)" stroke-width="1.5"/>
+      <circle cx="${cx}" cy="${y}" r="4" fill="var(--link)"/>
+    `;
+  }
+
+  const VIEWS = {
+    gse: {
+      caption: 'Tampak Samping · Zona Pickup 2×2 m',
+      note: 'Aturan wajib Pasal 3.3.4 #6: titik terbawah payload (di luar carrier) harus ≤ 1 cm dari lantai. GSE boleh seluas apa pun asal tetap di dalam pickup zone 2×2 m.',
+      html: () => `
+        ${renderDefs()}
+        <!-- Floor -->
+        <rect x="20" y="232" width="680" height="14" rx="2" fill="var(--secondary)" stroke="var(--border)" stroke-width="1"/>
+        <text x="360" y="266" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">Lantai Pickup Zone (2 m × 2 m) — GSE wajib tetap menyentuh lantai</text>
+
+        <!-- Panel 1: Foam ball + anti-downwash ring + ArUco marker -->
+        <text x="125" y="28" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="600">A. GSE Anti-Downwash</text>
+        <text x="125" y="45" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">+ Visual Marker di lantai</text>
+        <!-- ArUco flat mat -->
+        <rect x="42" y="227" width="166" height="5" fill="var(--foreground)" opacity="0.7"/>
+        <rect x="50" y="228" width="14" height="3" fill="var(--card)"/>
+        <rect x="74" y="228" width="10" height="3" fill="var(--card)"/>
+        <rect x="172" y="228" width="18" height="3" fill="var(--card)"/>
+        <!-- Downwash arrows -->
+        <line x1="90" y1="78" x2="90" y2="122" stroke="var(--link)" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr)"/>
+        <line x1="160" y1="78" x2="160" y2="122" stroke="var(--link)" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr)"/>
+        <text x="125" y="72" text-anchor="middle" fill="var(--link)" font-size="12">Angin baling-baling</text>
+        <!-- Stopper ring (low bevel walls) -->
+        <path d="M 78 227 L 88 206 L 96 206 L 96 227 Z" fill="var(--warning)" opacity="0.85"/>
+        <path d="M 172 227 L 162 206 L 154 206 L 154 227 Z" fill="var(--warning)" opacity="0.85"/>
+        <!-- Foam ball resting inside -->
+        <circle cx="125" cy="199" r="28" fill="var(--muted-foreground)" opacity="0.35" stroke="var(--foreground)" stroke-width="1.6"/>
+        <text x="125" y="203" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="600">Ø 9 cm</text>
+        <text x="125" y="158" text-anchor="middle" fill="var(--warning)" font-size="12">Ring penahan tipis</text>
+        <text x="125" y="286" text-anchor="middle" fill="var(--success)" font-size="12" font-weight="600">LEGAL ✅</text>
+
+        <!-- Divider -->
+        <line x1="238" y1="22" x2="238" y2="230" stroke="var(--border)" stroke-dasharray="4 4"/>
+
+        <!-- Panel 2: Payload Carrier (LEGAL <=1 cm) -->
+        <text x="380" y="28" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="600">B. Payload Carrier (≤ 20 cm)</text>
+        <text x="380" y="45" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">Titik tangkap seragam di atas</text>
+        <!-- Max 20cm dashed box -->
+        <rect x="308" y="88" width="144" height="144" rx="4" fill="none" stroke="var(--warning)" stroke-width="1.4" stroke-dasharray="5 4"/>
+        <!-- Steel plate / hook loop on top -->
+        <path d="M 358 122 Q 380 94 402 122" fill="none" stroke="var(--foreground)" stroke-width="4" stroke-linecap="round"/>
+        <rect x="352" y="120" width="56" height="8" rx="2" fill="var(--foreground)"/>
+        <text x="380" y="80" text-anchor="middle" fill="var(--foreground)" font-size="12">Pelat besi / loop ∩</text>
+        <!-- Thin frame straps -->
+        <line x1="358" y1="128" x2="334" y2="225" stroke="var(--foreground)" stroke-width="2.2"/>
+        <line x1="402" y1="128" x2="426" y2="225" stroke="var(--foreground)" stroke-width="2.2"/>
+        <rect x="326" y="224" width="108" height="4" rx="1" fill="var(--foreground)"/>
+        <!-- Green Beanbag sitting inside -->
+        <rect x="336" y="198" width="88" height="26" rx="6" fill="var(--success)" opacity="0.85" stroke="var(--foreground)" stroke-width="1.2"/>
+        <text x="380" y="215" text-anchor="middle" fill="var(--card)" font-size="12" font-weight="600">Beanbag</text>
+        <!-- Height <= 1cm callout -->
+        <line x1="296" y1="224" x2="296" y2="232" stroke="var(--success)" stroke-width="2"/>
+        <text x="275" y="221" text-anchor="middle" fill="var(--success)" font-size="12" font-weight="600">≤1cm</text>
+        <!-- 20cm vertical dimension -->
+        <line x1="464" y1="90" x2="464" y2="230" stroke="var(--warning)" stroke-width="1.2" marker-start="url(#arrW)" marker-end="url(#arrW)"/>
+        <text x="472" y="160" fill="var(--warning)" font-size="12">≤ 20 cm</text>
+        <text x="472" y="176" fill="var(--muted-foreground)" font-size="12">≤ 250 g</text>
+        <text x="380" y="286" text-anchor="middle" fill="var(--success)" font-size="12" font-weight="600">LEGAL ✅</text>
+
+        <!-- Divider -->
+        <line x1="538" y1="22" x2="538" y2="230" stroke="var(--border)" stroke-dasharray="4 4"/>
+
+        <!-- Panel 3: ILLEGAL elevated stand -->
+        <text x="622" y="28" text-anchor="middle" fill="var(--error)" font-size="12" font-weight="600">C. Dilarang!</text>
+        <text x="622" y="45" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">Digantung tinggi</text>
+        <!-- Tall pedestal -->
+        <rect x="612" y="148" width="20" height="84" fill="var(--error)" opacity="0.25" stroke="var(--error)" stroke-width="1.5"/>
+        <rect x="592" y="142" width="60" height="6" fill="var(--error)"/>
+        <!-- Payload too high -->
+        <rect x="588" y="116" width="68" height="26" rx="5" fill="var(--success)" opacity="0.7" stroke="var(--foreground)" stroke-width="1.2"/>
+        <!-- X mark -->
+        <line x1="582" y1="108" x2="662" y2="215" stroke="var(--error)" stroke-width="3.5" stroke-linecap="round"/>
+        <line x1="662" y1="108" x2="582" y2="215" stroke="var(--error)" stroke-width="3.5" stroke-linecap="round"/>
+        <text x="622" y="286" text-anchor="middle" fill="var(--error)" font-size="12" font-weight="600">&gt; 1 cm = ILEGAL ❌</text>
+      `
+    },
+
+    magnet: {
+      caption: 'Elektromagnet Array · 3 Slot Bawah Drone',
+      note: 'Cocok buat pemula/cepat: toleransi meleset lebih lega dibanding kait mekanis. Wajib cek daya baterai karena electromagnet terus makan arus saat terbang.',
+      html: () => `
+        ${renderDefs()}
+        <!-- Stage 1 -->
+        <text x="118" y="26" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="600">1. Turun Dekati Pelat</text>
+        ${droneShape(118, 86, 128)}
+        <line x1="70" y1="106" x2="166" y2="106" stroke="var(--foreground)" stroke-width="3"/>
+        <rect x="70" y="106" width="22" height="14" rx="2" fill="var(--link)"/>
+        <rect x="107" y="106" width="22" height="14" rx="2" fill="var(--link)"/>
+        <rect x="144" y="106" width="22" height="14" rx="2" fill="var(--link)"/>
+        <text x="118" y="138" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">3× Elektromagnet</text>
+        <!-- 3 carriers on ground -->
+        <rect x="28" y="232" width="180" height="12" rx="2" fill="var(--secondary)" stroke="var(--border)"/>
+        ${[70, 118, 166].map((x) => `
+          <rect x="${x - 14}" y="196" width="28" height="6" fill="var(--foreground)"/>
+          <line x1="${x - 10}" y1="202" x2="${x - 14}" y2="230" stroke="var(--foreground)" stroke-width="1.5"/>
+          <line x1="${x + 10}" y1="202" x2="${x + 14}" y2="230" stroke="var(--foreground)" stroke-width="1.5"/>
+          <rect x="${x - 15}" y="216" width="30" height="14" rx="3" fill="var(--success)" opacity="0.88"/>
+        `).join('')}
+
+        <!-- Arrow 1->2 -->
+        <line x1="216" y1="150" x2="242" y2="150" stroke="var(--muted-foreground)" stroke-width="2" marker-end="url(#arr)"/>
+
+        <!-- Stage 2 -->
+        <text x="360" y="26" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="600">2. Multi-Pickup (ON semua)</text>
+        ${droneShape(360, 86, 128)}
+        <line x1="312" y1="106" x2="408" y2="106" stroke="var(--foreground)" stroke-width="3"/>
+        ${[312, 360, 408].map((x) => `
+          <rect x="${x - 11}" y="106" width="22" height="14" rx="2" fill="var(--success)"/>
+          <rect x="${x - 14}" y="120" width="28" height="6" fill="var(--foreground)"/>
+          <line x1="${x - 10}" y1="126" x2="${x - 14}" y2="154" stroke="var(--foreground)" stroke-width="1.5"/>
+          <line x1="${x + 10}" y1="126" x2="${x + 14}" y2="154" stroke="var(--foreground)" stroke-width="1.5"/>
+          <rect x="${x - 15}" y="140" width="30" height="14" rx="3" fill="var(--success)" opacity="0.88"/>
+        `).join('')}
+        <text x="360" y="182" text-anchor="middle" fill="var(--success)" font-size="12" font-weight="600">EM1=ON · EM2=ON · EM3=ON</text>
+        <text x="360" y="200" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">Terbang bawa 3 sekaligus</text>
+        <rect x="270" y="232" width="180" height="12" rx="2" fill="var(--secondary)" stroke="var(--border)"/>
+
+        <!-- Arrow 2->3 -->
+        <line x1="458" y1="150" x2="484" y2="150" stroke="var(--muted-foreground)" stroke-width="2" marker-end="url(#arr)"/>
+
+        <!-- Stage 3 -->
+        <text x="602" y="26" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="600">3. Drop 1 per 1 di Udara</text>
+        ${droneShape(602, 86, 128)}
+        <line x1="554" y1="106" x2="650" y2="106" stroke="var(--foreground)" stroke-width="3"/>
+        <!-- EM1 OFF (dropping) -->
+        <rect x="543" y="106" width="22" height="14" rx="2" fill="var(--error)"/>
+        <text x="554" y="138" text-anchor="middle" fill="var(--error)" font-size="12" font-weight="600">OFF</text>
+        <!-- Falling carrier 1 -->
+        <line x1="554" y1="146" x2="554" y2="176" stroke="var(--error)" stroke-width="1.8" stroke-dasharray="3 2" marker-end="url(#arrE)"/>
+        <rect x="540" y="184" width="28" height="6" fill="var(--foreground)"/>
+        <rect x="539" y="204" width="30" height="14" rx="3" fill="var(--success)" opacity="0.88"/>
+        <line x1="544" y1="190" x2="540" y2="218" stroke="var(--foreground)" stroke-width="1.5"/>
+        <line x1="564" y1="190" x2="568" y2="218" stroke="var(--foreground)" stroke-width="1.5"/>
+        <!-- EM2 & EM3 still ON -->
+        ${[602, 650].map((x) => `
+          <rect x="${x - 11}" y="106" width="22" height="14" rx="2" fill="var(--success)"/>
+          <rect x="${x - 14}" y="120" width="28" height="6" fill="var(--foreground)"/>
+          <line x1="${x - 10}" y1="126" x2="${x - 14}" y2="154" stroke="var(--foreground)" stroke-width="1.5"/>
+          <line x1="${x + 10}" y1="126" x2="${x + 14}" y2="154" stroke="var(--foreground)" stroke-width="1.5"/>
+          <rect x="${x - 15}" y="140" width="30" height="14" rx="3" fill="var(--success)" opacity="0.88"/>
+        `).join('')}
+        <!-- Yellow drop zone -->
+        <rect x="512" y="232" width="180" height="12" rx="2" fill="var(--warning)" opacity="0.7" stroke="var(--foreground)"/>
+        <text x="602" y="266" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">Drop Zone (1.4×1.4 m / Counter 0.7×0.7 m)</text>
+      `
+    },
+
+    hook: {
+      caption: 'Kait / Pin Servo · Paling Ringan &amp; Hemat Baterai',
+      note: 'Paling aman terhadap guncangan & glitch listrik (payload terkunci secara mekanis). Beri bentuk corong/miring di mulut slot agar pickup lebih gampang lewat kamera.',
+      html: () => `
+        ${renderDefs()}
+        <!-- Left: Zoomed single latch mechanism -->
+        <text x="190" y="26" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="600">Detail 1 Slot Pengunci Pin Servo</text>
+
+        <!-- Drone belly plate -->
+        <rect x="90" y="54" width="200" height="12" rx="2" fill="var(--foreground)"/>
+        <!-- Servo housing -->
+        <rect x="96" y="72" width="66" height="36" rx="4" fill="var(--secondary)" stroke="var(--foreground)" stroke-width="1.5"/>
+        <text x="129" y="94" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="600">Servo</text>
+        <!-- Retractable pin -->
+        <rect x="162" y="84" width="64" height="11" rx="2" fill="var(--warning)" stroke="var(--foreground)" stroke-width="1.2"/>
+        <line x1="176" y1="116" x2="146" y2="116" stroke="var(--warning)" stroke-width="1.6" marker-end="url(#arrW)"/>
+        <text x="126" y="132" text-anchor="middle" fill="var(--warning)" font-size="12">Tarik pin = Drop</text>
+
+        <!-- Guide funnel (chamfer) -->
+        <path d="M 164 66 L 178 66 L 178 138 L 154 170 L 146 170 L 164 134 Z" fill="var(--secondary)" stroke="var(--foreground)" stroke-width="1.2"/>
+        <path d="M 226 66 L 240 66 L 240 134 L 258 170 L 250 170 L 226 138 Z" fill="var(--secondary)" stroke="var(--foreground)" stroke-width="1.2"/>
+        <text x="275" y="156" fill="var(--muted-foreground)" font-size="12">Corong</text>
+        <text x="275" y="172" fill="var(--muted-foreground)" font-size="12">pengarah</text>
+
+        <!-- Carrier rigid loop trapped by pin -->
+        <path d="M 186 154 L 186 92 Q 202 68 218 92 L 218 154" fill="none" stroke="var(--link)" stroke-width="5" stroke-linecap="round"/>
+        <rect x="168" y="182" width="68" height="30" rx="5" fill="var(--success)" opacity="0.88" stroke="var(--foreground)" stroke-width="1.2"/>
+        <line x1="186" y1="154" x2="178" y2="182" stroke="var(--foreground)" stroke-width="2"/>
+        <line x1="218" y1="154" x2="226" y2="182" stroke="var(--foreground)" stroke-width="2"/>
+        <text x="202" y="201" text-anchor="middle" fill="var(--card)" font-size="12" font-weight="600">Carrier</text>
+
+        <!-- Divider -->
+        <line x1="365" y1="24" x2="365" y2="256" stroke="var(--border)" stroke-dasharray="4 4"/>
+
+        <!-- Right: 3-slot release sequence under drone -->
+        <text x="540" y="26" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="600">Rangkaian 3 Slot di Bawah Drone</text>
+        ${droneShape(540, 82, 160)}
+        <!-- Rail -->
+        <rect x="462" y="102" width="156" height="10" rx="2" fill="var(--foreground)"/>
+        <!-- Slot 1 (OPEN / released) -->
+        <rect x="472" y="112" width="24" height="20" rx="2" fill="var(--error)" opacity="0.25" stroke="var(--error)"/>
+        <text x="484" y="126" text-anchor="middle" fill="var(--error)" font-size="12" font-weight="600">1</text>
+        <line x1="484" y1="138" x2="484" y2="174" stroke="var(--error)" stroke-width="1.8" stroke-dasharray="3 2" marker-end="url(#arrE)"/>
+        <path d="M 474 198 L 474 185 Q 484 176 494 185 L 494 198" fill="none" stroke="var(--link)" stroke-width="3"/>
+        <rect x="467" y="198" width="34" height="18" rx="3" fill="var(--success)" opacity="0.88"/>
+        <!-- Slot 2 & 3 (LOCKED) -->
+        ${[540, 596].map((x, idx) => `
+          <rect x="${x - 12}" y="112" width="24" height="20" rx="2" fill="var(--success)" opacity="0.2" stroke="var(--success)"/>
+          <text x="${x}" y="126" text-anchor="middle" fill="var(--success)" font-size="12" font-weight="600">${idx + 2}</text>
+          <path d="M ${x - 10} 152 L ${x - 10} 139 Q ${x} 130 ${x + 10} 139 L ${x + 10} 152" fill="none" stroke="var(--link)" stroke-width="3"/>
+          <rect x="${x - 17}" y="152" width="34" height="18" rx="3" fill="var(--success)" opacity="0.88"/>
+        `).join('')}
+        <rect x="440" y="232" width="200" height="12" rx="2" fill="var(--warning)" opacity="0.7" stroke="var(--foreground)"/>
+        <text x="540" y="266" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">Antar payload terpisah (tidak boleh terhubung)</text>
+      `
+    },
+
+    claw: {
+      caption: 'Capit Servo Langsung · Tanpa Carrier',
+      note: 'Tanpa carrier memang hemat berat & cepat setup, tapi bikin ribet karena 3 bentuk payload beda jauh dan harus diambil dari lantai (≤ 1 cm).',
+      html: () => `
+        ${renderDefs()}
+        <rect x="20" y="232" width="680" height="12" rx="2" fill="var(--secondary)" stroke="var(--border)"/>
+
+        <!-- 1. Soft Beanbag -->
+        <text x="130" y="28" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="600">Beanbag 12×12 cm</text>
+        <text x="130" y="45" text-anchor="middle" fill="var(--error)" font-size="12">Lembek &amp; mepet lantai</text>
+        ${droneShape(130, 96, 110)}
+        <!-- Claw hitting floor -->
+        <path d="M 110 112 L 82 178 L 88 228" fill="none" stroke="var(--foreground)" stroke-width="4" stroke-linecap="round"/>
+        <path d="M 150 112 L 178 178 L 172 228" fill="none" stroke="var(--foreground)" stroke-width="4" stroke-linecap="round"/>
+        <rect x="92" y="210" width="76" height="20" rx="6" fill="var(--success)" opacity="0.88"/>
+        <text x="130" y="266" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">Ujung capit rawan mentok lantai</text>
+
+        <!-- 2. Foam Ball -->
+        <text x="360" y="28" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="600">Foam Ball Ø 9 cm</text>
+        <text x="360" y="45" text-anchor="middle" fill="var(--warning)" font-size="12">42 g · Gampang kabur</text>
+        ${droneShape(360, 96, 110)}
+        <path d="M 340 112 L 322 170 L 328 214" fill="none" stroke="var(--foreground)" stroke-width="4" stroke-linecap="round"/>
+        <path d="M 380 112 L 398 170 L 392 214" fill="none" stroke="var(--foreground)" stroke-width="4" stroke-linecap="round"/>
+        <circle cx="424" cy="204" r="24" fill="var(--muted-foreground)" opacity="0.4" stroke="var(--foreground)" stroke-width="1.4"/>
+        <line x1="382" y1="204" x2="396" y2="204" stroke="var(--warning)" stroke-width="2" marker-end="url(#arrW)"/>
+        <text x="360" y="266" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">Menggelinding kena angin prop</text>
+
+        <!-- 3. Cube -->
+        <text x="590" y="28" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="600">Cube 6×6×6 cm</text>
+        <text x="590" y="45" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">Ukuran cuma ½ beanbag</text>
+        ${droneShape(590, 96, 110)}
+        <path d="M 570 112 L 548 168 L 552 216" fill="none" stroke="var(--foreground)" stroke-width="4" stroke-linecap="round"/>
+        <path d="M 610 112 L 632 168 L 628 216" fill="none" stroke="var(--foreground)" stroke-width="4" stroke-linecap="round"/>
+        <rect x="572" y="196" width="36" height="34" rx="4" fill="var(--muted-foreground)" opacity="0.7" stroke="var(--foreground)"/>
+        <text x="590" y="266" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">Capit kegedean / kurang presisi</text>
+      `
+    }
+  };
+
+  function setTab(key) {
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      const active = btn.dataset.tab === key;
+      btn.className = 'tab-btn px-2.5 py-1 rounded-md text-xs font-medium border transition-colors ' +
+        (active
+          ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
+          : 'bg-transparent text-[var(--foreground)] border-[var(--card-border)] hover:bg-[var(--secondary)]');
+    });
+    const v = VIEWS[key];
+    captionTag.textContent = v.caption;
+    noteLine.textContent = v.note;
+    svg.innerHTML = v.html();
+  }
+
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => setTab(btn.dataset.tab));
+  });
+
+  window.addEventListener('themechange', () => {
+    const active = document.querySelector('.tab-btn[class*="--primary"]')?.dataset?.tab || 'gse';
+    setTab(active);
+  });
+
+  setTab('gse');
+})();
+</script>
+</body>
+</html>
